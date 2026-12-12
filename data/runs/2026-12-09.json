@@ -1,0 +1,669 @@
+{
+ "engine_version": "2.8.0",
+ "run_at": "2026-12-10T06:49:43+05:30",
+ "data_date": "2026-12-09",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25963.35,
+  "date": "2026-12-09",
+  "sma50": 24073.66,
+  "sma200": 24006.99,
+  "rsi": 65.3,
+  "vol20_annualised_pct": 15.7,
+  "high_vol": false,
+  "ret3m": 0.08643722403323673,
+  "support": [
+   24265.95,
+   25079.6,
+   25511.53
+  ],
+  "resistance": [
+   26071.58
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2026-12-10T06:38:56+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 381.40 > SMA50 347.62 > SMA200 305.49",
+    "Healthy momentum: RSI 66",
+    "Broke previous 20-day high 371.25 on volume 2.1x average",
+    "Beating NIFTY by 6.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 381.40 > SMA50 347.62 > SMA200 305.49"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 66"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 371.25 on volume 2.1x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 6.1% over 3 months"
+    }
+   ],
+   "entry": 381.4,
+   "stop": 361.6,
+   "target": 411.11,
+   "atr": 9.9,
+   "rsi": 65.7,
+   "sma50": 347.62,
+   "sma200": 305.49,
+   "vol_ratio": 2.14,
+   "turnover_cr": 181.8,
+   "symbol": "NYKAA",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Consumer Services",
+   "vol20": 4765374.7,
+   "signal_id": "trend_breakout_swing|NYKAA|2026-12-09",
+   "news": [
+    {
+     "title": "FSN E-Commerce Ventures (NSE:NYKAA) December 2026 ESOP Share Allotment Explained - Kalkine Media",
+     "link": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxNMmpyTDNTMG5kVGxNYlRGOTh1dGE1Vl9WcThKaU9OMEF2VDFQQ1JwUVRLQXZsUnRIRE9fSzVOMERhQWxGZ0ZDVkVUbHRIdjZSd0ZyNUhhc2VSU2MyVVhwSVJzMENRZDB3WVdqM2RPbVY3ZkNhY1NlUVdZTTZBXzRLenBpQW9DdlJzemlUR2YzcnFnREhSQkZjLVJsTFlGNHJJSGNiMEVmckZRTEZVQ3lnVkxkZ08zanFVTTQ0NzdZU3Y2dw?oc=5",
+     "published_utc": "2026-12-09T04:30:00+00:00",
+     "source": "Kalkine Media",
+     "query": "NYKAA NSE share",
+     "id": "ac12228d7832",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "FSN E-Commerce Ventures (NSE:NYKAA) Announces Allocation of 2,57,700 Shares via December 2026 ESOP - Kalkine Media",
+     "link": "https://news.google.com/rss/articles/CBMi1wFBVV95cUxONVd1RnJSUDlobkx0SUlsZXEwTHhybE10YjBzT2JvNGZxeG9JX0JQMEpvNHBOcWgxcnNFRl9hYXR4YmRqVHFOREp2NEZnbHpJREhsaml6QVFid1A4QXROMFFrb1NSMHVpaWpUMHVDa2tPZnpZWUxzMU1tbU1NTVd3UmNsUFhvWEk3TEdqbmwtVmNwbUU0bFZSb29PUk5IT3ZUNDhsTDdoQ2RDZnAtcXMxbnFfeXVVLUtWQkFDS3pvOE1HaXZuLTdEbEVaR2c3d1dCTmNkUzBDOA?oc=5",
+     "published_utc": "2026-12-09T04:30:00+00:00",
+     "source": "Kalkine Media",
+     "query": "NYKAA NSE share",
+     "id": "cd349edd54d9",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.365,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 147.16 > SMA50 132.73 > SMA200 117.96",
+    "Healthy momentum: RSI 66",
+    "Broke previous 20-day high 141.97 on volume 5.9x average",
+    "Beating NIFTY by 7.8% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 147.16 > SMA50 132.73 > SMA200 117.96"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 66"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 141.97 on volume 5.9x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 7.8% over 3 months"
+    }
+   ],
+   "entry": 147.16,
+   "stop": 135.57,
+   "target": 164.54,
+   "atr": 5.79,
+   "rsi": 66.0,
+   "sma50": 132.73,
+   "sma200": 117.96,
+   "vol_ratio": 5.9,
+   "turnover_cr": 178.0,
+   "symbol": "PWL",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Consumer Services",
+   "vol20": 10092070.8,
+   "signal_id": "trend_breakout_swing|PWL|2026-12-09",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.41,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 572.15 > SMA50 468.59 > SMA200 421.39",
+    "Overbought: RSI 76 (no points; do not chase)",
+    "Broke previous 20-day high 571.50 on volume 1.7x average",
+    "Beating NIFTY by 16.7% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 572.15 > SMA50 468.59 > SMA200 421.39"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 571.50 on volume 1.7x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 16.7% over 3 months"
+    }
+   ],
+   "entry": 572.15,
+   "stop": 524.96,
+   "target": 642.94,
+   "atr": 23.6,
+   "rsi": 76.0,
+   "sma50": 468.59,
+   "sma200": 421.39,
+   "vol_ratio": 1.74,
+   "turnover_cr": 140.9,
+   "symbol": "COHANCE",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Healthcare",
+   "vol20": 2566276.25,
+   "signal_id": "trend_breakout_swing|COHANCE|2026-12-09",
+   "news": [
+    {
+     "title": "Trade Spotlight: How should you trade Bharat Dynamics, Cohance Lifesciences, Zensar Tech, Cipla, Godrej... - Moneycontrol.com",
+     "link": "https://news.google.com/rss/articles/CBMirwJBVV95cUxOSUgzcThGbGxsWUlUdmZPTjZXbVl1aFQ0U2tJYTc3cmRyNXpOQW5SY09ydUhGQTRqbC1HM0VHSEZxczZLZXlVckp0WjR2NnBTeHNHTHUxVlczejUyN3UyOXVaMWFuSDlVdUh4M2JZU0ZScmJJRGpVSkplOEszWGs4T3pTd3oxWm56NXJZb1NpTFk3SWR0QXdMbzRrd18zbXQ3ZjVxQjZPNnhhZmNzN2E2clVmYV85cmQ2UFBXejZRMU1QcTFla200SEtQYmJRLXdETlFsV3ZQdTZXLUJuLUpBeFZiTlRHa2lzNEZFSXNFbDBHQmRDcHpZU25LcEFzSWdQTzlNRWF0aWQtYmZvX1F5cnRuM2R6TUdJaEJNTGZhLWVJcVpqSzlfZkNfRTNFam_SAbQCQVVfeXFMTTFvSzUzRXBfZW5sMGJwdUZXNzUxSl8wQUlQVW8yaE1tcTcyQU9CcGNmbjQ4cmpOUnJNZk9Hcl9iVEZYX1BZek9UMkxiMzZLNnFLcjJoQUxMRE15Q0pLVGJNbzFSS1M3RE9EX25JR1NkTU1QWGdPWTVFckZpTFNIMWNKWGt3c2JidkNGM3AzdllZM0UtaG9ic3NsR1QtTDlmdnNONEdJN09TVjhObEtBZDZzTF9lNjRycDN6cTRMUm1hdnZZaFRhaTE0ZmhsWDlXZzJ0OGdlRjJnRmtWTkNZSHFhTXg3WFM2ZWVjRkN5b0Rqb3VPUXlkSDB0OHlQT281Y2hmZEVldGdoYTRTV2VWalVJUTZpUUhOZXNXNTlEX0dLODZrLTZabGY2S1o5S3h1ck9JanY?oc=5",
+     "published_utc": "2026-12-07T03:09:22+00:00",
+     "source": "Moneycontrol.com",
+     "query": "COHANCE NSE share",
+     "id": "2311af19735e",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Stocks to Watch Today: Adani Power, Anthem Bio, Aptech, Trident, Swara Baby Products, Monomark... - Moneycontrol.com",
+     "link": "https://news.google.com/rss/articles/CBMiwAJBVV95cUxOZE4wVWhFYmdZNXJpaTZpQXBlUjVTeTFUN1VkWDlCd1EwejZmNGN5YUg2Mi1URmRib0hNNFJTQXYxSTJUYVVMVHEySjVSckpsMFM0Q2toUWN2eFJ3Rl9SX0ltSXctWUtTbVQzNzRNM1N0SDN1Zk9iNzUxTmRhSl9TWWlXUHctakJkNk92OFllaGhqZ1BwVTQ4QlhVaG85TWVadjdHLUdZbGpWWXB5eUhYdkhWLXNHM2pESDlzbHRTQWhWOE9PVHFtYk5hQWlDSHVsVTk2NHhVTzM5NlBTa2YzbFJkNnd6dURzVHBtZ0QzMVc0Y005UVBuaWhYVVVzcjFoMTlKZ281WkhGN3RnZFFjTHFHQUo1QWdMMG5oMzlmeENLM3liNndyVHFISjhOMkFfdVB3VkxPSVdhSFF4bjVoZ9IBxgJBVV95cUxQamU4ZWtPNklQT3VRb1hPaU1VcUVFa25QVFd3cTE0Y1JoRmMtUW5hOVlUX0gyc0d3eFlLWHI3QllNLVVQQjd5RGIwdTlhRUhLc29Pb1FjcHNJODFDc0g5ODUyOXBnVVFweE0zcXJOMFFnc3EyVlY5ODdRbjY4d2F5RE1tLUlvZ1QxUndFNVdfUEx4VlZMSzBKcDdvcFE5cVhqN19KTUJGX2lVZUxJRmhuQXM3aVc5SzZxSlRIR1p4cUZ1dlJTdTEzLWdUNUVIOTBPdlJGUUNRVjNBSnZZN0FTN2plOEt0dDZkYWRnWmNwVVJDeUxXM1NEZEp2LXMwY2pOb0NBZThzUkZRcFMwQVQ5U05GUWZpMGhFalhpcUQ5RGo3NkRtZS1EY2JyWUw0enRJWkhLVWpld09iWUozZnRWYnpIOUE0Zw?oc=5",
+     "published_utc": "2026-12-09T01:50:26+00:00",
+     "source": "Moneycontrol.com",
+     "query": "COHANCE NSE share",
+     "id": "555ca059d515",
+     "tags": [
+      "NEGATIVE"
+     ],
+     "sentiment": "NEGATIVE",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Cohance Lifesciences (NSE:COHANCE): Has TGPCB Revoked the Suryapet Plant Closure Order? - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiygFBVV95cUxNSWF5UjBHbkg4LUctQzhCUXRaaWJzVXJZWVc4VU8yVDFUemYwN1VDeWFrb3dCa1ZDZUJhY2RGUDdDa2syT3FvZTRjUVdQeUlJdkI4Umh1QUdYMVFmMWpwZS16N3ZTWHZKem5vbjEtVmIxcW9XcmZjMzZ3Zl9jQU90VHNIMGpqNnU1Sm12UWNKcWsxWWdnaUlEMmVTYUt5NWR3SWR6T3lmcUlxLVNDd2dJRHh1NFJVRkhOVUJ0ZVRYaTRKTjhLTV9NTkJR?oc=5",
+     "published_utc": "2026-12-08T14:04:00+00:00",
+     "source": "Kalkine India",
+     "query": "COHANCE NSE share",
+     "id": "4e72d7611479",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Cohance Lifesciences gets Suryapet restart permission - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxOamhZZGttaVhpYWo5dC1Yby1CZmV2U3NkS3ZCTXVlUWJqRUFfVHFOV3FOZUJpLTZxWTREZngyeWF0bTAzSWhSTXZjRUlOQnBjT0pBQndBT3ZGaGw1VkNOSmNNZFJVRmpMcjFZMDNDUW92UFpGVE1McVhMaV8ySks0OEJ5SGEzWjFJMmxzdTFQRTRHc3dfc3hqcnVzTE01eURxVVgwS3VVcDUtLTdDRXkwOGdKa2JxSGl6Rmc?oc=5",
+     "published_utc": "2026-12-09T08:45:00+00:00",
+     "source": "Kalkine India",
+     "query": "COHANCE NSE share",
+     "id": "feda84bc0b77",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.428,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 469.50 > SMA50 356.04 > SMA200 216.32",
+    "Overbought: RSI 79 (no points; do not chase)",
+    "Broke previous 20-day high 459.25 on volume 1.9x average",
+    "Beating NIFTY by 57.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 469.50 > SMA50 356.04 > SMA200 216.32"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 459.25 on volume 1.9x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 57.2% over 3 months"
+    }
+   ],
+   "entry": 469.5,
+   "stop": 433.33,
+   "target": 523.76,
+   "atr": 18.09,
+   "rsi": 79.4,
+   "sma50": 356.04,
+   "sma200": 216.32,
+   "vol_ratio": 1.87,
+   "turnover_cr": 659.4,
+   "symbol": "CUPID",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Fast Moving Consumer Goods",
+   "vol20": 15100610.45,
+   "signal_id": "trend_breakout_swing|CUPID|2026-12-09",
+   "news": [
+    {
+     "title": "NSE to add seven stocks to F&O segment from December 30; Cupid, Groww, Lenskart in list - CNBC TV18",
+     "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxOMzBJc0pwYjFIWUpWaS1KZEliVU5uRGQ5UEh0TC15UWgtTzBVcEtnRWhOanJ5Q1U4Y3dXRUlBdV9ZdDVrcGlwRHAwZ1h4UGQ2QkVJc3FCbjgzTWo5TnZ4R2NIV2FoZHZuR203TUZKSWIxQVRENmJZUzlSMkk2RGNWLXVKYXNVdVhPdTNQaHI5R1dHTUJGTXBjVllpc01XZEswa0R4WNIBqgFBVV95cUxQaDEyaWdHVmJLX1V0NjktZHloSklubnI0bTNkVmtyZ3NRZlNiNGZDcnFON1VQeWx6WEpEM25OU01sOWtKX1BqdHpIUzI2aFlLdnpVRUlMM3BqYWRVTkZPRG5lS3UzM21FY0M5TE9OZm5lbmNpbklGWGFVNHpSNzhtS3UtLUQ0WDdRVmlEU1V2cUpKQmVHdDFSV0JRbGFRMnpVREhNcEVpalk0Zw?oc=5",
+     "published_utc": "2026-12-09T14:21:57+00:00",
+     "source": "CNBC TV18",
+     "query": "CUPID NSE share",
+     "id": "7d8dd7fbdda3",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Cupid Limited Sets March 9 Record Date for 4:1 Bonus Share Allotment - scanx.trade",
+     "link": "https://news.google.com/rss/articles/CBMi0gFBVV95cUxNTWFZWmpRZm56ZEJhWERINDFjdEYzQ3B6MTlDQU4yRlFjc21TbTNvYmRvLUhRcDc3U0czSm5CbW1pZlZSUGsxVV9Ra0dzQWNZY21ZZHY5LVdMSXZ2LTRrU1ZaNlpLcU1WTlp2cG1XeWZFcnNIa1M0bHRyY2ZKQXpOS0FKMDM5TEhLRTVSdDRrc2VkQXAwZnZ1NnQ1UzNjQVdfVE1jNC1vX0RIOXJhM2QzVU9LU1U3R1NxRlNqa1RvYllRN3ljeFI3SDFoRnhFY1NEcWc?oc=5",
+     "published_utc": "2026-12-08T01:38:28+00:00",
+     "source": "scanx.trade",
+     "query": "CUPID NSE share",
+     "id": "a39c7e62af67",
+     "tags": [
+      "EVENT"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "NSE adds 7 stocks to F&O segment from December 30. One stock rallied 300% - The Economic Times",
+     "link": "https://news.google.com/rss/articles/CBMi3AFBVV95cUxQa0kwZWkycXhod2FZZmoxbHF2aGVGZFVaZG1yc1lPQjVoZmNlRENmMjZnSkpJSnl3NGdSc3NNQXp6M0lqV2NJbFZkUTVsTGp0MUtyYlA5TENIN0VlSDM5N3BJN0pnaml6LUduVXNZWnFVR2x4VVZBWWtza3lCTTl1ZEpfSzhmMnFZTERZdVA3eGVFcnpudFFLaFEwd2Jxc0pKMWw1X1J4R2EtQWRONmdWeWFCdTREaGhocmNmNlJ3REF5ZkJvR2oxYlZ2eG1WcEJOTlhHSC1lV052ZzBn0gHiAUFVX3lxTE1nTlAwLUFZMHBvMXdwTFAwWGNHY2ZaOHRNYjVtNEtZWkVIeUdXRE0wUVNNUEJHMk5YREI1UWNycDNPb2tUMG5fbnBQZDYtRE80N2NweDBUUkctd3VhZ0ZjNk83SUZkNjc0Vkg0RVhSeHA2VHoxeXBWdnItdUJRVE9NTFZzNldzRU1kSHpnYkxPQno0STZJWWVnOUh2OGwwY1ZBQ1h2MlVWS1JXcGM4WExxTXhQd2tPcEZNQnNaZEc5WDBhbHRwSWhQdWJEZ1c2Vy1mbGx5eVRGZE01NFdTQTBmY2c?oc=5",
+     "published_utc": "2026-12-09T15:59:59+00:00",
+     "source": "The Economic Times",
+     "query": "CUPID NSE share",
+     "id": "6555fa29f145",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.403,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 445.50 < SMA50 468.64 < SMA200 479.02",
+    "Weak momentum: RSI 35",
+    "Broke previous 20-day low 454.00 on volume 8.3x average",
+    "Lagging NIFTY by 16.8% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 445.50 < SMA50 468.64 < SMA200 479.02"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 454.00 on volume 8.3x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 16.8% over 3 months"
+    }
+   ],
+   "entry": 445.5,
+   "stop": 421.49,
+   "target": 481.51,
+   "atr": 12.0,
+   "rsi": 35.4,
+   "sma50": 468.64,
+   "sma200": 479.02,
+   "vol_ratio": 8.26,
+   "turnover_cr": 26.3,
+   "symbol": "BERGEPAINT",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Consumer Durables",
+   "vol20": 410001.65,
+   "signal_id": "trend_breakout_swing|BERGEPAINT|2026-12-09",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.35,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 1854.40 < SMA50 1978.57 < SMA200 1983.97",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 40",
+    "Lagging NIFTY by 25.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1854.40 < SMA50 1978.57 < SMA200 1983.97"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 40"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 25.3% over 3 months"
+    }
+   ],
+   "entry": 1854.4,
+   "stop": 1714.72,
+   "target": 2063.92,
+   "atr": 69.84,
+   "rsi": 39.7,
+   "sma50": 1978.57,
+   "sma200": 1983.97,
+   "vol_ratio": 0.72,
+   "turnover_cr": 64.8,
+   "symbol": "PIRAMALFIN",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 330173.7,
+   "signal_id": "trend_breakout_swing|PIRAMALFIN|2026-12-09",
+   "news": [
+    {
+     "title": "Piramal Finance: Piramal's Merger and Lending Structure - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxPelZ2SmtmV3BWZF8tRFJLbHdBU0M5bDhJZFJPem8yc0Npdlc4NDhiQ1BpZWdLdzN6MUNMWW96Vi1VMXpKWjBRY04xY09vZE1JWkxzRzd2eDZKaTdKZWtKemxXOHNINllkQ0NnSUh1T0hEN3owQlhHcFJLcG1xaWo4YVdvQ2xKUjU1N0xXcFl6VV96R3NhRzVnUHI2VWFyMV9YOVVNNzh5bHR0NlVHVmxqaUl0U19ObUJo?oc=5",
+     "published_utc": "2026-12-07T09:28:00+00:00",
+     "source": "Kalkine India",
+     "query": "PIRAMALFIN NSE share",
+     "id": "9433240df092",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.437,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 294.45 < SMA50 301.96 < SMA200 304.67",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 44",
+    "Lagging NIFTY by 10.7% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 294.45 < SMA50 301.96 < SMA200 304.67"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 44"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 10.7% over 3 months"
+    }
+   ],
+   "entry": 294.45,
+   "stop": 275.49,
+   "target": 322.89,
+   "atr": 9.48,
+   "rsi": 44.3,
+   "sma50": 301.96,
+   "sma200": 304.67,
+   "vol_ratio": 0.9,
+   "turnover_cr": 32.0,
+   "symbol": "TARIL",
+   "bar": "2026-12-09",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 1050863.2,
+   "signal_id": "trend_breakout_swing|TARIL|2026-12-09",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.395,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "blocked": [
+  {
+   "symbol": "MAHABANK",
+   "score": 5,
+   "reason": "news-risk word in a headline from the last 3 days; check before acting",
+   "why": [
+    "Uptrend: close 105.70 > SMA50 87.57 > SMA200 80.23",
+    "Broke previous 20-day high 102.65 on volume 2.7x average",
+    "Beating NIFTY by 14.3% over 3 months"
+   ],
+   "entry": 105.7,
+   "ai_p": 0.408,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "scanned": 471,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "FLUOROCHEM: trailing stop raised to 5356.42",
+   "EXIT 92 JSWINFRA @ 335.09 - stop-loss hit",
+   "Queued BUY 104 NYKAA at next open (stop 361.6, target 411.11; ok)",
+   "Queued BUY 177 PWL at next open (stop 135.57, target 164.54; ok)",
+   "Queued BUY 43 COHANCE at next open (stop 524.96, target 642.94; ok)",
+   "Queued BUY 56 CUPID at next open (stop 433.33, target 523.76; ok)"
+  ],
+  "US-SWING": [
+   "DIS: no bar for 2026-12-09"
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-VALUE": [
+   "BLS: trailing stop raised to 226.37"
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AIIL": "20-day turnover 4.4 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.6 (x1e7) below 10",
+  "BHARATCOAL": "price 30.04 below minimum 50",
+  "BIRET": "20-day turnover 9.5 (x1e7) below 10",
+  "CENTRALBK": "price 33.97 below minimum 50",
+  "HONAUT": "20-day turnover 9.3 (x1e7) below 10",
+  "IRB": "price 16.48 below minimum 50",
+  "IOB": "price 30.65 below minimum 50",
+  "JPPOWER": "price 12.79 below minimum 50",
+  "KIRLOSBROS": "20-day turnover 6.9 (x1e7) below 10",
+  "MSUMI": "price 40.74 below minimum 50",
+  "NSLNISP": "price 36.94 below minimum 50",
+  "OLAELEC": "price 33.97 below minimum 50",
+  "POLYMED": "20-day turnover 9.5 (x1e7) below 10",
+  "RPOWER": "price 16.91 below minimum 50",
+  "SAGILITY": "price 46.93 below minimum 50",
+  "SUZLON": "price 34.52 below minimum 50",
+  "TTML": "price 32.39 below minimum 50",
+  "NIACL": "20-day turnover 9.0 (x1e7) below 10",
+  "TRIDENT": "price 25.26 below minimum 50",
+  "UCOBANK": "price 23.87 below minimum 50",
+  "UTIAMC": "20-day turnover 6.6 (x1e7) below 10",
+  "VISL": "price 23.80 below minimum 50",
+  "VOGL": "price 29.07 below minimum 50",
+  "VEDPOWER": "price 34.55 below minimum 50",
+  "IDEA": "price 11.82 below minimum 50",
+  "YESBANK": "price 18.29 below minimum 50",
+  "ZYDUSWELL": "20-day turnover 6.1 (x1e7) below 10"
+ }
+}
