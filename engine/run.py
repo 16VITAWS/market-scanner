@@ -26,6 +26,7 @@ from . import nse_eod as NSEEOD, livefeed as LF, simulator, value as VAL
 from . import quality as QA, telemetry as TEL
 from . import company_intel as CI
 from . import regime_hmm as HMM, impact as IM, flows as FL, mf as MF, macro as MAC, rules as RULES
+from . import nse_lists as NL, sectors as SEC, fno as FNO, fno_paper as FNOP, perf as PERF
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -258,7 +259,7 @@ def job_eod(site, offline=False, universe_limit=None, fetch_news=True, weekend=F
     else:
         why = "offline" if not stocks else (f"data {data_status}" if data_status != "OK" else f"mode {C.MODE}")
         for aid, a in L.state["accounts"].items():
-            if a["strategies"] and a["strategies"][0] in ("trend_breakout_swing_us", "index_options_regime", "value_longterm"):
+            if a["strategies"] and a["strategies"][0] in ("trend_breakout_swing_us", "index_options_regime", "value_longterm", "fno_stock_options"):
                 continue
             prices = {s: float(frames[s]["Close"].iloc[-1]) for s in L.account(aid)["positions"] if s in frames}
             L.mark(aid, prices, bar_date)
@@ -283,6 +284,13 @@ def job_eod(site, offline=False, universe_limit=None, fetch_news=True, weekend=F
         except Exception as e:  # noqa
             log("brain failed:", e, traceback.format_exc()[-800:])
             api.write(site.path, "brain.json", {"error": f"{type(e).__name__}: {e}", "as_of": str(bar_date)})
+    # ---- ALL SECTORS dashboard + F&O stock master + automatic F&O stock CALL/PUT paper trading + daily performance
+    try:
+        actions.update(run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev))
+    except Exception as e:  # noqa
+        log("universe/F&O step failed:", e, traceback.format_exc()[-800:])
+        for nm in ("sectors.json", "fno_master.json"):
+            api.write(site.path, nm, {"available": False, "error": f"{type(e).__name__}: {e}", "as_of": str(bar_date)})
     L.save()
     # ---- notifications (phone / PC push)
     try:
@@ -454,6 +462,100 @@ def job_eod(site, offline=False, universe_limit=None, fetch_news=True, weekend=F
     write_common(site, M, clean, rejected, dqrep, reg, scan, L, actions, data_status, offline, scan_us=scan_us, opt_sig=opt_sig, intel=intel)
     log("EOD done:", reg["state"], len(scan["buys"]), "buys", len(scan["sells"]), "sells", scan["scanned"], "scanned")
     return run_rec
+
+
+def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
+    """Sector dashboard, F&O master, automatic F&O stock-options paper trading, performance report. Every list is fetched from NSE at run time."""
+    master = M["master"]
+    asof = pd.Timestamp(bar_date).date()
+    hol = list(cal.CALENDARS["NSE"]["holidays"].keys())
+    stocks = {k: v for k, v in clean.items() if k in master.index and master.loc[k, "kind"] == "stock" and master.loc[k, "currency"] == "INR"}
+    acts = {}
+    if offline or not stocks:
+        why = "offline run - NSE lists and prices are not fetched in offline mode"
+        api.write(site.path, "sectors.json", {"available": False, "reason": why, "as_of": str(bar_date), "sectors": []})
+        api.write(site.path, "fno_master.json", {"available": False, "reason": why, "as_of": str(bar_date), "stocks": []})
+        api.write(site.path, "performance.json", PERF.build(L, asof))
+        return acts
+    cache = os.path.join(site.data, "universe_cache")
+    # ---- sectors
+    n500, n500_status = NL.load_nifty500_table(cache)
+    members, names = NL.load_sector_members(cache, n500)
+    quotes = api.quotes_from_frames(clean, master)
+    sec_out, mets = SEC.build(stocks, members, names, quotes)
+    sec_out["sources"] = {"nifty500_list": n500_status, "sector_lists": {k: {"source": v["source"], "status": v["status"], "file": v["file"]} for k, v in members.items()}}
+    api.write(site.path, "sectors.json", {"available": True, **sec_out})
+    # ---- F&O universe (current NSE lot list; change tracking against the previous run)
+    lots, lot_status, lot_url = NL.load_lots(cache)
+    prev = site.load_json("data/fno_universe.json", None)
+    fno_stocks, changes = FNO.universe(lots, prev)
+    if not fno_stocks:
+        api.write(site.path, "fno_master.json", {"available": False, "reason": f"NSE F&O lot list not available this run ({lot_status})", "as_of": str(bar_date), "stocks": [],
+                                                  "sources": {"lot_list": lot_status}})
+        api.write(site.path, "performance.json", PERF.build(L, asof))
+        return {"IN-FNO-OPT": ["No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."]}
+    if lot_status == "FETCHED":
+        json.dump(FNO.universe_snapshot(fno_stocks, str(asof)), open(os.path.join(site.data, "fno_universe.json"), "w"))
+    # F&O stocks that are not in the Nifty 500 still need prices
+    extra_frames, extra_bad = {}, []
+    missing = [r["symbol"] for r in fno_stocks if r["symbol"] not in stocks]
+    if missing:
+        try:
+            got, bad = provider("yahoo").candles_many([m + ".NS" for m in missing], "1d", "1y")
+            for m in missing:
+                if m + ".NS" in got:
+                    extra_frames[m] = dq.clean(got[m + ".NS"])
+            extra_bad = list(bad)
+        except Exception as e:  # noqa
+            log("extra F&O price download failed:", e)
+    all_mets = dict(mets)
+    for sym, df in extra_frames.items():
+        m = SEC.stock_metrics(df)
+        if m:
+            all_mets[sym] = m
+    # ---- F&O end-of-day contracts: real OI / change in OI / premiums
+    bhav, bhav_date, bhav_status = NL.load_bhav(cache, today=asof, holidays=hol)
+    same_day = bhav is not None and bhav_date == asof
+    sector_of = dict(zip(n500.symbol, n500.industry)) if n500 is not None else {}
+    sector_of = {**{k: v for k, v in (M.get("sectors") or {}).items() if v and v != "Unknown"}, **sector_of}
+    sectors_of_all = {}
+    for sid, rec in members.items():
+        for s_ in rec["members"]:
+            sectors_of_all.setdefault(s_, []).append(rec["name"])
+    ban = (ev.get("ban") or {}).get("symbols", []) if isinstance(ev, dict) else []
+    recs = FNO.build_master(fno_stocks, all_mets, names, sector_of, sectors_of_all, bhav, asof, ban, hol)
+    fno_out = {"available": True, "as_of": str(bar_date), "price_date": str(bar_date),
+               "contracts_date": str(bhav_date) if bhav_date else None, "contracts_same_day_as_prices": same_day,
+               "sources": {"lot_list": lot_status, "lot_list_url": lot_url, "contracts_file": bhav_status, "nifty500_list": n500_status,
+                           "fo_ban": (ev.get("ban") or {}).get("status") if isinstance(ev, dict) else None,
+                           "extra_price_history_downloaded": len(extra_frames), "extra_price_history_failed": len(extra_bad)},
+               "universe": {"count": len(fno_stocks), "months": lots["months"], "changes": changes,
+                            "note": "Rebuilt from NSE's current lot list on every run; additions, removals and lot-size revisions are listed under changes."},
+               "indices": lots["indices"],
+               "summary": {"bullish": sum(1 for r in recs if r["setup"] == "BULLISH"), "bearish": sum(1 for r in recs if r["setup"] == "BEARISH"),
+                           "neutral": sum(1 for r in recs if r["setup"] == "NEUTRAL"), "no_data": sum(1 for r in recs if r["setup"] == "NO DATA")},
+               "definitions": FNO.__doc__, "stocks": recs,
+               "note": "Rule-based setups from end-of-day data. Not a prediction and not advice."}
+    api.write(site.path, "fno_master.json", fno_out)
+    # per-stock option chains (nearest two expiries, 10 strikes either side) for the manual paper-trading screen
+    if bhav is not None:
+        for r in recs:
+            if not r.get("option_expiries") or not r.get("price"):
+                continue
+            exps = []
+            for e in r["option_expiries"][:2]:
+                rows = FNO.chain_for(bhav, r["symbol"], dt.date.fromisoformat(e))
+                if rows:
+                    atm = min(range(len(rows)), key=lambda i: abs(rows[i]["k"] - r["price"]))
+                    exps.append({"expiry": e, "rows": rows[max(0, atm - 10): atm + 11]})
+            if exps:
+                api.write(site.path, f"fno_chain/{r['symbol']}.json", {"symbol": r["symbol"], "lot_size": r["lot_size"], "spot": r["price"], "price_date": str(bar_date),
+                                                                       "contracts_date": str(bhav_date), "price_kind": "NSE end-of-day premiums", "expiries": exps})
+    # ---- automatic F&O stock CALL / PUT paper trading (own account; entries only with same-day real contract data)
+    if data_status == "OK" and C.PAPER_ON and "IN-FNO-OPT" in L.state["accounts"]:
+        acts["IN-FNO-OPT"] = FNOP.run(L, "IN-FNO-OPT", recs, bhav if same_day else None, asof, bar_date, hol)
+    api.write(site.path, "performance.json", PERF.build(L, asof))
+    return acts
 
 
 def write_common(site, M, clean, rejected, dqrep, reg, scan, L, actions, data_status, offline, scan_us=None, opt_sig=None, intel=None):

@@ -23,7 +23,7 @@ CHECK_TEXT = "16VITAWS-VAULT-OK"
 VERSION = 1
 # paths relative to the site folder; '*' never crosses a folder
 PRIVATE = [
-    "api/paper.json", "api/brain.json", "api/notifications.json", "api/live_proposals.json", "api/live_results.json",
+    "api/paper.json", "api/performance.json", "api/brain.json", "api/notifications.json", "api/live_proposals.json", "api/live_results.json",
     "data/ledger.json", "data/backups/*.json", "data/runs/*.json", "data/approvals.json", "data/notified.json",
     "data/repairs.json", "data/delivery.json",
 ]
