@@ -267,7 +267,7 @@ def test_run_universe_end_to_end(tmp_path, monkeypatch):
     assert top["rank"] == 1 and top["lot_size"] and top["futures_oi"] and top["option_chain"]["pcr"]
     assert os.path.exists(os.path.join(site.path, "api", "fno_chain", "RELIANCE.json")) and os.path.exists(os.path.join(site.data, "fno_universe.json"))
     assert isinstance(acts["IN-FNO-OPT"], list)
-    assert set(perf["categories"]) == {"auto_equity", "auto_options"} and "real_equity" in perf["not_here"]
+    assert set(perf["categories"]) == {"auto_equity", "auto_foreign_equity", "auto_options"} and "real_equity" in perf["not_here"]
     # second run with NSE unreachable: lists come from the cache and say so; no crash; no new options trades
     def down(p): raise RuntimeError("down")
     monkeypatch.setattr(NL, "_get_text", down)
