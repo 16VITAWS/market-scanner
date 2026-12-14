@@ -1530,6 +1530,7 @@ function logLive(sym,q,lim,stop,target){const qty=+prompt(`Quantity you actually
 function closeLive(i){const b=book();const h=b.holdings[i];if(!h)return;const px=+prompt(`Price you sold ${h.sym} at:`,Q(h.sym)?.p||h.avg);if(!px)return;b.liveClosed=b.liveClosed||[];b.liveClosed.push({...h,exit:px,exit_date:new Date().toISOString().slice(0,10),pnl:(px-h.avg)*h.qty-charges(h.avg*h.qty,'buy').total-charges(px*h.qty,'sell').total});b.holdings.splice(i,1);saveBook(b);toast('Closed and recorded');R.live()}
 </script>
 
+<script src="universe.js"></script>
 <script>
 /* ===================== 14. ALERTS ===================== */
 function alerts(){return store.get('alerts',[])}
