@@ -314,6 +314,98 @@ class TwoFA:
         return None
 
 
+SEGMENTS = ("EQUITY", "OPTIONS")
+CONFIRM_TEXT = {"EQUITY": "ENABLE REAL EQUITY TRADING", "OPTIONS": "ENABLE REAL OPTIONS TRADING"}
+RISK_DISCLOSURE = ("Real orders use your own money and can lose all of it. Options can expire worthless. The algorithm can be wrong, data can be late, "
+                   "the broker or your internet can fail, and a stop-loss is not guaranteed to fill at its price. Nothing here is investment advice. "
+                   "Turning this on lets the program send real orders for THIS segment only, today only, within the limits you typed.")
+
+
+class LiveAuth:
+    """Per-segment authorisation for REAL orders. EQUITY and OPTIONS are two separate switches that never grant each other anything.
+    - Default for both: DISABLED. Nothing (login, viewing the portal, paper trading, the other segment) can switch one on.
+    - A grant needs: the exact confirmation sentence for that segment, the risk acknowledgement, a strategy, and three limits
+      (max risk per trade, max loss per day, max quantity). It is held in memory only: closing the program revokes it.
+    - It ends at midnight IST (a new trading session needs a new confirmation) and is cancelled by revoke / kill switch.
+    - Changing the strategy or the limits means granting again, with the confirmation typed again.
+    Checked again on EVERY order in check()."""
+
+    def __init__(self, clock=None):
+        self.clock = clock or now
+        self.g = {s: None for s in SEGMENTS}
+
+    @staticmethod
+    def _midnight(t):
+        return (t + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def grant(self, segment, strategy, max_risk, max_daily_loss, max_qty, confirm, ack, blocker=None):
+        segment = str(segment or "").upper()
+        if segment not in SEGMENTS:
+            return False, "unknown segment"
+        if blocker:
+            return False, blocker
+        if confirm != CONFIRM_TEXT[segment]:
+            return False, f"type exactly: {CONFIRM_TEXT[segment]}"
+        if ack is not True:
+            return False, "tick the risk disclosure first"
+        if not strategy or not isinstance(strategy, str):
+            return False, "choose the strategy this authorisation is for"
+        try:
+            mr, ml, mq = float(max_risk), float(max_daily_loss), int(max_qty)
+        except (TypeError, ValueError):
+            return False, "max risk per trade, max daily loss and max quantity must be numbers"
+        if mr <= 0 or ml <= 0 or mq <= 0 or mr > ml:
+            return False, "limits must be above zero and the risk per trade cannot exceed the daily loss limit"
+        t = self.clock()
+        self.g[segment] = {"segment": segment, "strategy": strategy, "max_risk": mr, "max_daily_loss": ml, "max_qty": mq,
+                           "granted_at": t.isoformat(timespec="seconds"), "expires_at": self._midnight(t).isoformat(timespec="seconds")}
+        audit("LIVE_AUTH_GRANTED", segment=segment, strategy=strategy, max_risk=mr, max_daily_loss=ml, max_qty=mq, expires=self.g[segment]["expires_at"])
+        return True, f"REAL {segment} trading enabled until midnight IST - {segment} only"
+
+    def revoke(self, segment=None, why="revoked by you"):
+        for s in ([str(segment).upper()] if segment else SEGMENTS):
+            if s in self.g and self.g[s]:
+                self.g[s] = None
+                audit("LIVE_AUTH_REVOKED", segment=s, why=why)
+
+    def _live(self, segment):
+        g = self.g.get(segment)
+        if g and self.clock() >= dt.datetime.fromisoformat(g["expires_at"]):
+            self.g[segment] = None
+            audit("LIVE_AUTH_EXPIRED", segment=segment)
+            return None
+        return g
+
+    def blocker(self, segment):
+        return None if self._live(segment) else f"REAL {segment} trading is DISABLED (not authorised for this session)"
+
+    def check(self, segment, strategy, qty, risk=None, realized_today=0.0):
+        """None if this exact order is inside the authorisation, otherwise the reason it is refused."""
+        g = self._live(segment)
+        if not g:
+            return f"REAL {segment} trading is DISABLED (not authorised for this session)"
+        if strategy != g["strategy"]:
+            return f"strategy {strategy} is not the one authorised ({g['strategy']}) - authorise again"
+        if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
+            return "order quantity is not a positive whole number"
+        if qty > g["max_qty"]:
+            return f"quantity {qty} is above the authorised maximum {g['max_qty']}"
+        if risk is not None and risk > g["max_risk"]:
+            return f"risk Rs {risk:,.0f} is above the authorised maximum per trade Rs {g['max_risk']:,.0f}"
+        if -float(realized_today or 0) >= g["max_daily_loss"]:
+            return f"daily loss limit Rs {g['max_daily_loss']:,.0f} reached - no more real orders today"
+        return None
+
+    def status(self):
+        out = {}
+        for s in SEGMENTS:
+            g = self._live(s)
+            out[s] = {"enabled": bool(g), **({k: g[k] for k in ("strategy", "max_risk", "max_daily_loss", "max_qty", "granted_at", "expires_at")} if g else {})}
+        out["confirm_text"] = CONFIRM_TEXT
+        out["disclosure"] = RISK_DISCLOSURE
+        return out
+
+
 def tick_round(x, up):
     """NSE equity tick size 0.05."""
     n = x / 0.05
@@ -1426,6 +1518,9 @@ class OptionsTrader:
             b.append("options live-paper record not passed yet")
         if (self.cfg.get("OPTIONS_REAL") or "no").lower() not in ("yes", "y", "true", "1"):
             b.append("OPTIONS_REAL is not set to yes")
+        a = self.safety.auth.blocker("OPTIONS")
+        if a:
+            b.append(a)
         return b
 
     def _px(self, sym, side):
@@ -1491,7 +1586,7 @@ class OptionsTrader:
     def enter(self, debit, qty):
         sig = self.sig
         self.s["open"] = {"name": sig["name"], "expiry": sig["expiry"], "kind": sig["kind"], "width": float(sig["width"]), "debit": debit, "qty": qty,
-                          "legs": {r: self.legs[r]["tsym"] for r in ("long", "short")}, "legs_full": self.legs, "at": now().isoformat(timespec="seconds")}
+                          "lot": sig.get("lot"), "legs": {r: self.legs[r]["tsym"] for r in ("long", "short")}, "legs_full": self.legs, "at": now().isoformat(timespec="seconds")}
         self.s["entered"][sig["name"]] = now().date().isoformat(); self.save()
         L = self.leg_syms()
         msg = (f"BUY {qty} {L['long']} + SELL {qty} {L['short']} - net debit {debit:.2f} (max loss Rs {debit*qty:,.0f}, "
@@ -1501,7 +1596,7 @@ class OptionsTrader:
         if m == "ALERT":
             self.notify("Options: open spread now", msg + ". Place both legs in the Shoonya app (BUY leg first).")
         elif m == "REAL":
-            self.real_legs([("BUY", "long"), ("SELL", "short")], qty)
+            self.real_legs([("BUY", "long"), ("SELL", "short")], qty, risk=debit * qty, lot=sig.get("lot"))
 
     def exit(self, value, why):
         o = self.s["open"]
@@ -1514,11 +1609,30 @@ class OptionsTrader:
         if m == "ALERT":
             self.notify("Options: close spread now", f"Close {o['name']}: BUY back the short leg, then SELL the long leg. {why}")
         elif m == "REAL":
-            self.real_legs([("BUY", "short"), ("SELL", "long")], o["qty"])    # buy back the short first: never left naked short
+            self.real_legs([("BUY", "short"), ("SELL", "long")], o["qty"], lot=o.get("lot"))    # buy back the short first: never left naked short
 
-    def real_legs(self, steps, qty):
+    def options_guard(self, qty, opening, risk, lot=None):
+        """Protection before EVERY real options order set (both legs). Returns the reason to refuse, or None."""
+        lot = int(lot or (self.sig or {}).get("lot") or 0)
+        if lot <= 0 or not isinstance(qty, int) or qty <= 0 or qty % lot:
+            return f"quantity {qty} is not a whole number of lots (lot size {lot or 'unknown'})"
+        if opening and (not risk or risk <= 0):
+            return "defined maximum loss (spread debit) is missing"
+        recent = getattr(self, "_real_sent", 0)
+        if opening and time.time() - recent < 60:
+            return "duplicate: real options orders were already sent in the last 60 s"
+        return self.safety.auth.check("OPTIONS", "index_options_regime", qty, risk if opening else None, sum(t["pnl"] for t in self.s["trades"] if str(t.get("closed", ""))[:10] == now().date().isoformat()) if opening else 0.0)
+
+    def real_legs(self, steps, qty, risk=None, lot=None):
         if self.real_blockers() or not self.feed:
             self.log("real_blocked", "REAL options orders not sent: " + "; ".join(self.real_blockers() or ["no broker"])); return
+        refuse = self.options_guard(qty, steps[0] == ("BUY", "long"), risk, lot)
+        if refuse:
+            self.log("real_blocked", f"REAL options orders not sent: {refuse}")
+            if steps[0] != ("BUY", "long"):
+                self.notify("REAL options position NOT managed", f"Not authorised, so no automatic exit was sent. Close the spread in your broker app yourself. ({refuse})")
+            return
+        self._real_sent = time.time()
         L = self.leg_syms()
         for side, role in steps:
             px = self._px(L[role], side)
@@ -1801,6 +1915,7 @@ class Safety:
         self.site_kill = False
         self.orders_today, self.day = 0, now().date()
         self.twofa = twofa or TwoFA()
+        self.auth = LiveAuth()
 
     def killed(self):
         return os.path.exists(KILL_FILE) or self.site_kill
@@ -1826,6 +1941,9 @@ class Safety:
         if self.cfg.get("MODE", "PAPER").upper() != "REAL":
             b.append("MODE is not REAL")
         b += [x for x in self.real_blockers_base() if x != "kill switch ON"]   # kill is appended last (below)
+        a = self.auth.blocker("EQUITY")
+        if a:
+            b.append(a)
         if not paper.record()["passed"]:
             b.append("live-paper track record gate not passed")
         if self.killed():
@@ -2093,10 +2211,39 @@ class Trader:
         return n
 
     # ---- real orders (REAL mode only, every lock checked again here)
+    def real_guard(self, sym, side, qty, px):
+        """Protection that runs before EVERY real equity order. Returns the reason to refuse, or None."""
+        pos = self.paper.s["pos"].get(sym) or {}
+        stop, target = pos.get("stop"), pos.get("target")
+        risk = None
+        if side == "BUY":
+            if not stop or stop >= px:
+                return "no valid stop-loss below the entry price"
+            if not target or target <= px:
+                return "no valid target above the entry price"
+            risk = (px - stop) * qty
+            if sym in self.real:
+                return f"duplicate: a REAL position/order in {sym} is already open"
+        recent = getattr(self, "_real_sent", None)
+        if recent is None:
+            recent = self._real_sent = {}
+        if time.time() - recent.get((sym, side), 0) < 60:
+            return f"duplicate: a REAL {side} {sym} was already sent in the last 60 s"
+        if not isinstance(qty, int) or qty <= 0:
+            return "order quantity is not a positive whole number"
+        return self.safety.auth.check("EQUITY", self.strat()["id"], qty, risk, self.paper.realized_today() if side == "BUY" else 0.0)
+
     def place_real(self, sym, side, qty, px, why, tid=None):
         blockers = self.safety.real_blockers(self.paper)
         if blockers:
             self.log("real_blocked", f"REAL {side} {qty} {sym} not sent: {'; '.join(blockers)}", symbol=sym, trade_id=tid); return
+        refuse = self.real_guard(sym, side, qty, px)
+        if refuse:
+            self.log("real_blocked", f"REAL {side} {qty} {sym} not sent: {refuse}", symbol=sym, trade_id=tid)
+            self.journal.add("ORDER_REJECTED", f"REAL {side} {sym} refused by live protection: {refuse}", mode="LIVE", symbol=sym, trade_id=tid)
+            if side == "SELL":
+                self.notify(f"REAL position {sym} NOT managed", f"Live trading is not authorised, so no automatic exit was sent. Close {sym} in your broker app yourself. ({refuse})")
+            return
         bad = [c for c in (self.real_check() or []) if not c["ok"]] if side == "BUY" else []
         if bad:
             self.log("real_blocked", f"REAL {side} {qty} {sym} not sent: " + "; ".join(f"{c['name']} - {c['detail']}" for c in bad), symbol=sym, trade_id=tid); return
@@ -2107,6 +2254,7 @@ class Trader:
         t = {"signal": time.time(), "order": time.time()}
         try:
             t["submit"] = time.time()
+            self._real_sent = getattr(self, "_real_sent", {}); self._real_sent[(sym, side)] = time.time()
             oid = self.feed.place_limit(sym, side, qty, limit)
             t["ack"] = time.time()
             rec = {"time": now().isoformat(timespec="seconds"), "side": side, "sym": sym, "qty": qty, "limit": limit, "order_id": oid, "why": why,
@@ -2151,6 +2299,7 @@ button{background:#8B1E2E;color:#fff;border:0;border-radius:8px;padding:8px 14px
 <div class="card"><h3>Positions (live P&amp;L)</h3><table id="pos"></table><p id="acct" class="mut"></p></div>
 <div class="card"><h3>REAL trading lock</h3><div id="gate"></div></div>
 <div class="card" style="border-color:#2A5A4A"><h3>&#128272; 2-step verification (REAL money)</h3><div id="tfa"></div></div>
+<div class="card" style="grid-column:1/-1;border-color:#7A2A3A"><h3>&#9888; LIVE TRADING CONTROL PANEL</h3><div id="lc"></div></div>
 <div class="card" style="grid-column:1/-1;border-color:#3E2A5C"><h3>&#127919; NIFTY options - live Shoonya prices</h3><div id="opt"></div></div>
 <div class="card"><h3>Today's signals from the portal</h3><div id="sig"></div></div>
 <div class="card"><h3>Activity</h3><ul id="ev"></ul></div></main>
@@ -2197,7 +2346,38 @@ function drawDiag(H){if(!H)return;const c=(ok,t)=>`<b class=${ok?'up':'dn'}>${e(
  <tr><td>Address Shoonya knows</td><td>${e(H.registered_ip||'unknown')} <span class=mut>${e(H.registered_ip_source||'')}</span> ${H.ip_status==='UNKNOWN'?'':c(H.ip_status==='MATCH',H.ip_status)}</td></tr>
  <tr><td>Live prices</td><td>${c(H.market_data==='LIVE',H.market_data)} <span class=mut>${H.symbols_live}/${H.symbols_requested} symbols ticking</span></td></tr>
  <tr><td>Paper engine · Real orders</td><td><b class=up>${e(H.paper_engine)}</b> · ${c(H.real_orders==='BLOCKED',H.real_orders)}</td></tr></table>${H.auth_detail?`<p class=dn style="font-size:13px">${e(H.auth_detail)}</p>`:''}`}
-const _draw=draw;draw=S=>{_draw(S);drawOpt(S.options);drawDiag(S.broker_health);drawTF(S.twofa)};
+
+/* ---- LIVE TRADING CONTROL PANEL: two independent switches, both DISABLED until you enable each one here, on this laptop ---- */
+let LC_OPEN=null,LC_SIG='';
+async function lcPost(p,b){const r=await fetch(p,{method:'POST',headers:{'X-Vision':'1','Content-Type':'application/json'},body:JSON.stringify(b||{})});return r.json?r.json().catch(()=>({ok:true})):{ok:true}}
+function drawLC(S){const A=S.live_auth;if(!A)return;const sig=JSON.stringify([A.EQUITY,A.OPTIONS,LC_OPEN,S.killed,S.twofa&&S.twofa.unlocked]);if(sig===LC_SIG)return;LC_SIG=sig;
+ const seg=(k,label)=>{const g=A[k];return `<div style="flex:1;min-width:280px;border:1px solid ${g.enabled?'#7A5A1A':'#22304A'};border-radius:10px;padding:10px;margin:4px">
+  <div style="font-size:16px"><b>${label}: <span class="${g.enabled?'dn':'mut'}">${g.enabled?'ENABLED':'DISABLED'}</span></b></div>
+  ${g.enabled?`<div class=mut style="font-size:13px">strategy ${e(g.strategy)} &middot; max risk/trade &#8377;${f2(g.max_risk)} &middot; max loss/day &#8377;${f2(g.max_daily_loss)} &middot; max qty ${g.max_qty}<br>until ${e((g.expires_at||'').slice(0,16).replace('T',' '))} IST (new session = new confirmation)</div><button data-rv="${k}" style="margin-top:6px">Disable ${label}</button>`
+  :`<button data-en="${k}" style="margin-top:6px">ENABLE REAL ${k} TRADING</button>`}</div>`};
+ let h=`<p class=mut>Paper trading is separate and always on. <b>Each segment below is its own switch: enabling one never enables the other.</b> Logging in, viewing the portal or paper trading never enables anything.</p><div style="display:flex;flex-wrap:wrap">${seg('EQUITY','EQUITY LIVE TRADING')}${seg('OPTIONS','OPTIONS LIVE TRADING')}</div>`;
+ if(LC_OPEN){const k=LC_OPEN,W=S.who||{},C=S.capital||{},R=S.risk||{};
+  h+=`<div style="border:2px solid #FF5C7A;border-radius:10px;padding:12px;margin-top:8px"><h3>Enable REAL ${k} trading</h3>
+  <table><tr><td>Account &amp; broker</td><td>${e(W.account||'?')} &middot; ${e(W.broker||'?')}</td></tr>
+  <tr><td>Segment</td><td><b>${k==='EQUITY'?'Cash / equity (delivery)':'F&amp;O - index options spreads (NFO)'}</b> only</td></tr>
+  <tr><td>Available capital</td><td>checked live at your broker before every order (the paper balance of &#8377;'+f2(C.available)+' is NOT real money)</td></tr>
+  <tr><td>Strategy</td><td><input id=lcs value="${e((A.current_strategy||{})[k]||'')}" readonly style="width:260px;padding:6px"> <span class=mut>change of strategy = new confirmation</span></td></tr>
+  <tr><td>Max risk per trade (&#8377;)</td><td><input id=lcr inputmode=decimal style="padding:6px;width:120px" placeholder="${f2(R.risk_per_trade)}"></td></tr>
+  <tr><td>Max loss per day (&#8377;)</td><td><input id=lcd inputmode=decimal style="padding:6px;width:120px" placeholder="${f2(R.limit)}"></td></tr>
+  <tr><td>Max quantity per order</td><td><input id=lcq inputmode=numeric style="padding:6px;width:120px" placeholder="${k==='EQUITY'?'shares':'units (whole lots)'}"></td></tr>
+  <tr><td>Permissions granted</td><td>Send REAL ${k==='EQUITY'?'cash-segment':'options'} LIMIT orders for this strategy, inside the limits above, until midnight IST. <b>Nothing else</b> - the other segment stays as it is.</td></tr></table>
+  <p style="font-size:13px;color:#FFB4B4">${e(A.disclosure)}</p>
+  <label><input type=checkbox id=lca> I have read and accept this risk disclosure</label>
+  <p>To confirm, type exactly: <b>${e(A.confirm_text[k])}</b></p><input id=lcc style="padding:8px;width:320px" autocomplete=off>
+  <p><button id=lcgo>Confirm - enable ${k}</button> <button class=g id=lcno>Cancel</button> <span id=lcm class=mut></span></p>
+  <p class=mut style="font-size:12px">Also required at order time: 2-step unlock, kill switch off, consent phrase, registered static IP, live data and broker connection. If any fails, the order is refused.</p></div>`}
+ $('#lc').innerHTML=h;
+ document.querySelectorAll('[data-en]').forEach(b=>b.onclick=()=>{LC_OPEN=b.dataset.en;LC_SIG='';drawLC(S)});
+ document.querySelectorAll('[data-rv]').forEach(b=>b.onclick=async()=>{await lcPost('/live/revoke',{segment:b.dataset.rv});LC_SIG=''});
+ if(LC_OPEN){$('#lcno').onclick=()=>{LC_OPEN=null;LC_SIG=''};
+  $('#lcgo').onclick=async()=>{const r=await lcPost('/live/enable',{segment:LC_OPEN,strategy:$('#lcs').value,max_risk:$('#lcr').value,max_daily_loss:$('#lcd').value,max_qty:$('#lcq').value,confirm:$('#lcc').value,ack:$('#lca').checked});
+   $('#lcm').textContent=r.msg||'';if(r.ok){LC_OPEN=null;LC_SIG=''}}}}
+const _draw=draw;draw=S=>{_draw(S);drawOpt(S.options);drawDiag(S.broker_health);drawTF(S.twofa);drawLC(S)};
 connect();
 </script></body></html>"""
 
@@ -2856,7 +3036,7 @@ def _build_state(app):
     return {"time": now().strftime("%H:%M:%S"), "served_at_ms": int(nowt * 1000),
             "feed": app.feed.health() if app.feed else {"state": "DISCONNECTED", "last_error": "no credentials"},
             "mode": app.trader.mode(), "mode_requested": app.cfg.get("MODE", "PAPER").upper(), "market": app.market,
-            "twofa": app.safety.twofa.status(),
+            "twofa": app.safety.twofa.status(), "live_auth": {**app.safety.auth.status(), "current_strategy": {"EQUITY": app.trader.strat()["id"], "OPTIONS": "index_options_regime"}},
             "killed": killed, "paused": paused, "quotes": quotes, "positions": pos,
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
@@ -2924,9 +3104,37 @@ class QuietServer(ThreadingHTTPServer):
 
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
-PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/orders/cancel_all")
+PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/orders/cancel_all", "/live/revoke")
 PORTAL_PATHS = ("/api/state", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
+
+
+def kill_actions(app):
+    """Kill switch, beyond 'stop new orders': both live authorisations are revoked, pending REAL orders are cancelled, and the user is told
+    plainly which REAL positions are STILL OPEN at the broker. Nothing here closes a broker position on its own - closing is the user's decision."""
+    auth = getattr(getattr(app, "safety", None), "auth", None)
+    if auth:
+        auth.revoke(None, "kill switch")
+    cancelled = 0
+    for r in load_real():
+        if r.get("order_id") and r.get("status") not in FINAL and app.feed and hasattr(app.feed, "cancel_order"):
+            try:
+                cancelled += bool(app.feed.cancel_order(r["order_id"]))
+            except Exception as e:  # noqa
+                app.journal.add("BROKER_ERROR", f"cancel {r['order_id']} failed: {scrub(e, app.cfg)}", mode="LIVE", source="broker")
+    open_eq = sorted(getattr(app.trader, "real", {}) or {})
+    opt = getattr(app, "opt", None)
+    open_opt = [opt.s["open"]["name"]] if getattr(opt, "s", None) and opt.s.get("open") and opt.mode() == "REAL" else []
+    left = open_eq + open_opt
+    msg = f"KILL SWITCH: no new real orders; {cancelled} pending real order(s) cancelled; live trading revoked for equity and options."
+    if left:
+        msg += " STILL OPEN AT YOUR BROKER (not closed automatically): " + ", ".join(left) + ". Close them in your broker app, or decide to keep them."
+    if getattr(app, "journal", None):
+        app.journal.add("KILL_SWITCH", msg, mode="LIVE", source="user")
+    audit("KILL_SWITCH", cancelled=cancelled, open_positions=left)
+    if getattr(app, "notify", None):
+        app.notify("KILL SWITCH ON", msg)
+    return {"cancelled": cancelled, "open_positions": left}
 
 
 def make_handler(app):
@@ -3008,7 +3216,7 @@ def make_handler(app):
                 self.send_error(403); return                # the portal can only stop/pause/resume and close PAPER positions - never buy
             pause_file = os.path.join(os.path.dirname(KILL_FILE), "PAUSED")
             body = {}
-            if self.path.startswith("/2fa/") or self.path == "/resume":
+            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke"):
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     body = json.loads(self.rfile.read(min(n, 2000)).decode("utf-8", "ignore") or "{}")
@@ -3035,13 +3243,32 @@ def make_handler(app):
                     self.send_error(404); return
                 b = json.dumps(r).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+            if self.path == "/live/enable":
+                if origin and origin not in LOCAL_ORIGINS:     # ENABLING real trading is possible ONLY on this laptop's own screen, never from the website
+                    self.send_error(403); return
+                blk = None
+                if app.safety.killed():
+                    blk = "the kill switch is ON - switch it off first"
+                elif tf is not None and tf.blocker():
+                    blk = tf.blocker()
+                ok, msg = app.safety.auth.grant(body.get("segment"), body.get("strategy"), body.get("max_risk"), body.get("max_daily_loss"),
+                                                body.get("max_qty"), body.get("confirm"), body.get("ack"), blocker=blk)
+                if ok:
+                    app.journal.add("LIVE_ENABLED", msg, mode="LIVE", source="user")
+                b = json.dumps({"ok": ok, "msg": msg}).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
             if self.path == "/resume" and tf is not None and tf.enabled() and os.path.exists(KILL_FILE):
                 ok, msg = tf.check(body.get("code"), "resume")
                 if not ok:
                     b = json.dumps({"ok": False, "need_code": True, "msg": msg}).encode()
                     self.send_response(401); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
-            if self.path == "/kill":
+            if self.path == "/live/revoke":
+                seg = (body.get("segment") if isinstance(body, dict) else None) or None
+                app.safety.auth.revoke(seg, "revoked from the screen")
+                app.journal.add("LIVE_REVOKED", f"REAL {seg or 'EQUITY and OPTIONS'} trading revoked by you - no new real orders", mode="LIVE", source="user")
+            elif self.path == "/kill":
                 open(KILL_FILE, "w").write(now().isoformat()); app.trader.log("kill", "KILL SWITCH ON - no new orders")
+                kill_actions(app)
             elif self.path == "/pause":
                 open(pause_file, "w").write(now().isoformat()); app.journal.add("ALGO_PAUSED", "algorithm PAUSED by you - no new entries; open positions still managed", source="user")
             elif self.path == "/unpause":
