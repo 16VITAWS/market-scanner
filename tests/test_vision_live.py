@@ -90,6 +90,9 @@ def test_real_mode_stays_locked_until_every_condition_holds(VL):
     assert paper.record()["passed"] and t.mode() == "PAPER"                                            # 2-step not set up yet
     assert any("2-step" in b for b in t.safety.real_blockers(paper))
     _unlock_2fa(VL, t.safety.twofa)
+    assert t.mode() == "PAPER" and any("EQUITY trading is DISABLED" in b for b in t.safety.real_blockers(paper))   # 2-step alone is NOT approval
+    ok, _ = t.safety.auth.grant("EQUITY", t.strat()["id"], 100000, 300000, 1000, VL.CONFIRM_TEXT["EQUITY"], True)
+    assert ok
     assert t.mode() == "REAL"
     book.update("TCS", {"p": 3402.0, "t": time.time()}); t.on_tick("TCS")
     o = t.feed.orders[0]
@@ -346,6 +349,10 @@ def test_options_real_locked_then_orders_both_legs_safely(VL, tmp_path):
     o.s["trades"] = [{"pnl": 500.0}, {"pnl": 400.0}, {"pnl": -200.0}]
     assert o.record()["passed"] and o.mode() == "PAPER" and any("2-step" in b for b in o.real_blockers())
     _unlock_2fa(VL, o.safety.twofa)
+    assert o.mode() == "PAPER" and any("OPTIONS trading is DISABLED" in x for x in o.real_blockers())
+    assert o.safety.auth.grant("EQUITY", "x", 1, 2, 3, VL.CONFIRM_TEXT["EQUITY"], True)[0]                      # equity authorisation never enables options
+    assert o.mode() == "PAPER"
+    assert o.safety.auth.grant("OPTIONS", "index_options_regime", 100000, 300000, 100000, VL.CONFIRM_TEXT["OPTIONS"], True)[0]
     assert o.mode() == "REAL"
     now_t = time.time()
     px(130.0, 58.0, now_t); o.on_tick()
