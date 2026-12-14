@@ -26,7 +26,7 @@ from . import nse_eod as NSEEOD, livefeed as LF, simulator, value as VAL
 from . import quality as QA, telemetry as TEL
 from . import company_intel as CI
 from . import regime_hmm as HMM, impact as IM, flows as FL, mf as MF, macro as MAC, rules as RULES
-from . import nse_lists as NL, sectors as SEC, fno as FNO, fno_paper as FNOP, perf as PERF
+from . import nse_lists as NL, sectors as SEC, fno as FNO, fno_paper as FNOP, perf as PERF, scanners as SCAN
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -474,6 +474,7 @@ def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
     if offline or not stocks:
         why = "offline run - NSE lists and prices are not fetched in offline mode"
         api.write(site.path, "sectors.json", {"available": False, "reason": why, "as_of": str(bar_date), "sectors": []})
+        api.write(site.path, "scanners.json", {"available": False, "reason": why, "as_of": str(bar_date), "scanners": []})
         api.write(site.path, "fno_master.json", {"available": False, "reason": why, "as_of": str(bar_date), "stocks": []})
         api.write(site.path, "performance.json", PERF.build(L, asof))
         return acts
@@ -485,6 +486,13 @@ def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
     sec_out, mets = SEC.build(stocks, members, names, quotes)
     sec_out["sources"] = {"nifty500_list": n500_status, "sector_lists": {k: {"source": v["source"], "status": v["status"], "file": v["file"]} for k, v in members.items()}}
     api.write(site.path, "sectors.json", {"available": True, **sec_out})
+    # ---- market scanners (own record of how each rule did before; never stops the run)
+    try:
+        _sec = dict(zip(n500.symbol, n500.industry)) if n500 is not None else {}
+        api.write(site.path, "scanners.json", SCAN.build(stocks, names, _sec, as_of=str(bar_date)))
+    except Exception as e:  # noqa
+        log("scanners failed:", e)
+        api.write(site.path, "scanners.json", {"available": False, "reason": f"scanner run failed: {e}", "as_of": str(bar_date), "scanners": []})
     # ---- F&O universe (current NSE lot list; change tracking against the previous run)
     lots, lot_status, lot_url = NL.load_lots(cache)
     prev = site.load_json("data/fno_universe.json", None)
