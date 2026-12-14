@@ -14,6 +14,7 @@ from . import analytics
 
 CATEGORIES = [
     ("auto_equity", "Automatic equity paper trades", lambda a: "trend_breakout_swing" in a["strategies"] and a["currency"] == "INR"),
+    ("auto_foreign_equity", "Automatic foreign (US) equity paper trades - in US dollars", lambda a: a["currency"] == "USD" and any(x in ("trend_breakout_swing_us", "trend_breakout_swing") for x in a["strategies"])),
     ("auto_options", "Automatic options paper trades", lambda a: any(s in ("index_options_regime", "fno_stock_options") for s in a["strategies"])),
 ]
 
