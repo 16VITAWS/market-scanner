@@ -1,7 +1,7 @@
 /* VISION AI service worker: app shell cached for offline start; data always network-first
    (falls back to the last copy only when offline, and the portal shows each file's own timestamp). */
-const SHELL = 'vision-shell-v2.6';
-const SHELL_FILES = ['./', './index.html', './universe.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const SHELL = 'vision-shell-v2.8';
+const SHELL_FILES = ['./', './index.html', './firebase-config.js', './accounts.js', './universe.js', './scanners.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL && k !== 'vision-data').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
