@@ -3691,8 +3691,23 @@ def diagnose(cfg, http=None, out=print):
     out("  Note: Shoonya requires a STATIC registered address. Mobile internet changes it, so logins fail until you update it.")
 
 
+def keep_awake():
+    """Windows only: ask the PC not to go to idle-sleep while this program runs (screen lock is fine and does not stop it).
+    It cannot override closing the lid - set 'When I close the lid: Do nothing' in Windows power settings for that."""
+    try:
+        import ctypes
+        if os.name == "nt":
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+            return True
+    except Exception:  # noqa
+        pass
+    return False
+
+
 def main():
     cfg = load_settings()
+    if keep_awake():
+        print("  Keep-awake: ON (the PC will not idle-sleep while this runs; screen lock is fine).", flush=True)
     if apply_proxy(cfg):
         print("  Fixed internet address: all broker traffic goes through your STATIC_PROXY.", flush=True)
     if "--diagnose-shoonya" in sys.argv:
