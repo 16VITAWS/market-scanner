@@ -18,3 +18,11 @@ def test_runner_enable_is_local_only():
     assert '"/live/revoke")' in src and "PORTAL_POSTS" in src
     posts = re.search(r"PORTAL_POSTS = \(([^)]*)\)", src).group(1)
     assert "/live/enable" not in posts
+
+
+def test_global_markets_has_no_enable_live_control():
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "global.js").read_text()
+    assert "DISABLED" in js and "cannot be switched on" in js
+    for bad in ("placeOrder", "fetch(", "XMLHttpRequest", "api/order"):
+        assert bad not in js
