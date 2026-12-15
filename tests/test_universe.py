@@ -276,3 +276,10 @@ def test_run_universe_end_to_end(tmp_path, monkeypatch):
     fno2 = api("fno_master.json")
     assert fno2["sources"]["lot_list"].startswith("CACHED") and fno2["contracts_date"] is None and fno2["stocks"][0]["futures_oi"] is None
     assert any("never modelled" in a for a in acts2["IN-FNO-OPT"])
+
+
+def test_parse_lots_handles_bare_carriage_returns():
+    from engine import nse_lists as N
+    txt = "UNDERLYING,SYMBOL,DEC-2026,JAN-2027\r\rIndices\r\rNifty 50,NIFTY,75,75\rIndividual Securities\rRELIANCE,RELIANCE,500,500\r"
+    out = N.parse_lots(txt)
+    assert any(s["symbol"] == "RELIANCE" for s in out["stocks"])
