@@ -159,7 +159,7 @@ def load_sector_members(cache_dir, nifty500=None, fetch=None):
 
 def parse_lots(text):
     """fo_mktlots.csv -> {'months': [...], 'indices': [...], 'stocks': [...]}; rows {symbol, name, lots:{'2026-12': 500,...}}."""
-    rows = list(csv.reader(io.StringIO(text)))
+    rows = list(csv.reader(text.replace('\r\n', '\n').replace('\r', '\n').splitlines()))
     hdr_i = next((i for i, r in enumerate(rows) if any(c.strip().upper() == "SYMBOL" for c in r)), None)
     if hdr_i is None:
         raise ValueError("lot list has no SYMBOL header")
