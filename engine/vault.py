@@ -26,6 +26,7 @@ PRIVATE = [
     "api/paper.json", "api/performance.json", "api/brain.json", "api/notifications.json", "api/live_proposals.json", "api/live_results.json",
     "data/ledger.json", "data/backups/*.json", "data/runs/*.json", "data/approvals.json", "data/notified.json",
     "data/repairs.json", "data/delivery.json",
+    "api/daily/*.json", "api/daily_index.json",
 ]
 META = "api/vault.json"
 

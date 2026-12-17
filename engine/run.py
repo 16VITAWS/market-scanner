@@ -26,7 +26,7 @@ from . import nse_eod as NSEEOD, livefeed as LF, simulator, value as VAL
 from . import quality as QA, telemetry as TEL
 from . import company_intel as CI
 from . import regime_hmm as HMM, impact as IM, flows as FL, mf as MF, macro as MAC, rules as RULES
-from . import nse_lists as NL, sectors as SEC, fno as FNO, fno_paper as FNOP, perf as PERF, scanners as SCAN
+from . import nse_lists as NL, sectors as SEC, fno as FNO, fno_paper as FNOP, perf as PERF, scanners as SCAN, daily_archive as DAILY
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +37,19 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- state helpers
+def _write_perf(site, L, asof):
+    """performance.json (today's counters, keyed to the exchange date) + the write-once daily archive."""
+    perf = PERF.build(L, asof)
+    api.write(site.path, "performance.json", perf)
+    try:
+        dates = sorted({str(t["exit_date"]) for t in L.state["trades"] if t.get("exit_date")})[-120:]
+        have = set(os.path.basename(f)[:-5] for f in glob.glob(os.path.join(site.path, "api", "daily", "*.json")))
+        past = {d: PERF.build(L, d) for d in dates if d not in have and d < str(asof)}
+        DAILY.run(site.path, perf, asof, past)
+    except Exception as e:  # noqa  - archiving must never stop the run
+        print("daily archive failed:", e)
+
+
 class Site:
     def __init__(self, path):
         self.path = path
@@ -476,7 +489,7 @@ def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
         api.write(site.path, "sectors.json", {"available": False, "reason": why, "as_of": str(bar_date), "sectors": []})
         api.write(site.path, "scanners.json", {"available": False, "reason": why, "as_of": str(bar_date), "scanners": []})
         api.write(site.path, "fno_master.json", {"available": False, "reason": why, "as_of": str(bar_date), "stocks": []})
-        api.write(site.path, "performance.json", PERF.build(L, asof))
+        _write_perf(site, L, asof)
         return acts
     cache = os.path.join(site.data, "universe_cache")
     # ---- sectors
@@ -500,7 +513,7 @@ def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
     if not fno_stocks:
         api.write(site.path, "fno_master.json", {"available": False, "reason": f"NSE F&O lot list not available this run ({lot_status})", "as_of": str(bar_date), "stocks": [],
                                                   "sources": {"lot_list": lot_status}})
-        api.write(site.path, "performance.json", PERF.build(L, asof))
+        _write_perf(site, L, asof)
         return {"IN-FNO-OPT": ["No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."]}
     if lot_status == "FETCHED":
         json.dump(FNO.universe_snapshot(fno_stocks, str(asof)), open(os.path.join(site.data, "fno_universe.json"), "w"))
@@ -562,7 +575,7 @@ def run_universe(site, L, M, clean, reg, bar_date, data_status, offline, ev):
     # ---- automatic F&O stock CALL / PUT paper trading (own account; entries only with same-day real contract data)
     if data_status == "OK" and C.PAPER_ON and "IN-FNO-OPT" in L.state["accounts"]:
         acts["IN-FNO-OPT"] = FNOP.run(L, "IN-FNO-OPT", recs, bhav if same_day else None, asof, bar_date, hol)
-    api.write(site.path, "performance.json", PERF.build(L, asof))
+    _write_perf(site, L, asof)
     return acts
 
 
