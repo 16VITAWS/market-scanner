@@ -2921,6 +2921,22 @@ def candles_json(app, sym):
             "note": note, "last_tick": ist_ms(app.book.get(sym).get("recv"))}
 
 
+def candles5_json(app, sym, day=None):
+    """5-minute candles (exact exchange volume) for the chart / candle analysis. Today: exchange history + live ticks. Past days: only what this
+    program recorded itself (none are invented)."""
+    day = day or now().date().isoformat()
+    try:
+        cs = app.lv.candles5(sym, day) if day == now().date().isoformat() else json.load(open(os.path.join(HOME, f"lv5_{day}.json"))).get(sym, [])
+    except Exception:  # noqa
+        cs = []
+    t0 = time.time()
+    out = [c for c in cs if c["t"] + 300 <= t0 or day != now().date().isoformat()]
+    return {"sym": sym, "interval": "5m", "date": day, "n": len(out), "complete_only": True,
+            "d": [dt.datetime.fromtimestamp(c["t"], IST).isoformat(timespec="seconds") for c in out], "o": [c["o"] for c in out], "h": [c["h"] for c in out],
+            "l": [c["l"] for c in out], "c": [c["c"] for c in out], "v": [c["v"] for c in out], "vmiss": [c["vmiss"] for c in out],
+            "source": "Shoonya 1-minute history + live ticks, aggregated to 5 minutes" if out else "no candles for this symbol/date"}
+
+
 def paper_progress(app):
     """How far the paper test is, in trades (not days), and - honestly - why nothing was counted today."""
     st, op = app.paper.record(), app.opt.record()
@@ -3048,7 +3064,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3208,8 +3224,13 @@ def make_handler(app):
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
             elif self.path.startswith("/api/candles"):
                 import urllib.parse as up
-                sym = (up.parse_qs(up.urlparse(self.path).query).get("sym") or ["NIFTY"])[0]
-                b = json.dumps(candles_json(app, sym), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json")
+                qs = up.parse_qs(up.urlparse(self.path).query)
+                sym = (qs.get("sym") or ["NIFTY"])[0]
+                if (qs.get("iv") or [""])[0] == "5":
+                    b = json.dumps(candles5_json(app, sym, (qs.get("date") or [None])[0]), default=str).encode()
+                else:
+                    b = json.dumps(candles_json(app, sym), default=str).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json")
                 self._cors(); self.end_headers(); self.wfile.write(b)
             else:
                 self.send_error(404)
@@ -3311,6 +3332,362 @@ def make_handler(app):
     return H
 
 
+# ------------------------------------------------------------------ opening low-volume strategy (5-minute candles, PAPER only)
+NIFTY50 = ("ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJFINANCE,BAJAJFINSV,BEL,BHARTIARTL,CIPLA,COALINDIA,DRREDDY,EICHERMOT,"
+           "ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,HINDUNILVR,ICICIBANK,INDIGO,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,"
+           "NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUMER,TATAMOTORS,TATASTEEL,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO")
+LV_DEFAULTS = {"LV_RR": "2", "LV_VOL_MULT": "1.0", "LV_MAX_RISK_PCT": "1.5", "LV_CUTOFF": "11:00", "LV_CAPITAL": "100000", "LV_RISK_PCT": "1.0",
+               "LV_MAX_TRADES": "5", "LV_MAX_POS": "3", "LV_MKT_PCT": "0.15", "LV_SQUAREOFF": "15:15", "LV_SLIP_BPS": "5", "LV_MAX_CHASE_R": "0.25"}
+
+
+def lv_num(cfg, k):
+    try:
+        return float((cfg or {}).get(k) or LV_DEFAULTS[k])
+    except ValueError:
+        return float(LV_DEFAULTS[k])
+
+
+def lv_hm(cfg, k):
+    h, m = ((cfg or {}).get(k) or LV_DEFAULTS[k]).split(":")
+    return int(h) * 60 + int(m)
+
+
+def lv_agg5(bars):
+    """1-minute bars [ts, o, h, l, c, v|None] -> 5-minute candles aligned to the exchange clock (IST is a whole number of 5-minute steps from UTC).
+    A candle whose volume is unknown for any minute is flagged vmiss and is never used as a reference or confirmation candle."""
+    out = {}
+    for ts, o, h, l, c, v in sorted(bars):
+        k = int(ts // 300 * 300)
+        x = out.get(k)
+        if x is None:
+            out[k] = {"t": k, "o": o, "h": h, "l": l, "c": c, "v": v or 0, "n": 1, "vmiss": v is None}
+        else:
+            x["h"], x["l"], x["c"] = max(x["h"], h), min(x["l"], l), c
+            x["v"] += v or 0
+            x["n"] += 1
+            x["vmiss"] = x["vmiss"] or v is None
+    return [out[k] for k in sorted(out)]
+
+
+def lv_merge_minutes(hist, live):
+    """Exchange history (Shoonya TPSeries) wins for any minute it has; live tick-built bars fill the rest."""
+    have = {int(c[0] // 60 * 60): c for c in hist}
+    for c in live:
+        have.setdefault(int(c[0] // 60 * 60), c)
+    return [have[k] for k in sorted(have)]
+
+
+class OpeningLowVol:
+    """First three 5-minute candles (09:15-09:30, observation only) -> lowest-volume candle = reference.
+    Later candle CLOSING beyond the reference high (bullish) / low (bearish) in the market's direction, with volume expansion,
+    = entry. Stop = the reference candle's opposite extreme (wick included). Targets 1:2 / 1:3 / 1:4. New entries only until the cutoff.
+    PAPER ONLY: this class has no connection to any broker order function. Every symbol always shows a status and a reason."""
+
+    def __init__(self, cfg, book, charges, broker, app=None):
+        self.cfg, self.book, self.charges, self.broker, self.app = cfg, book, charges, broker, app
+        self.day = None
+        self.sym = {}
+        self.hist = {}
+        self.hist_at = {}
+        self.errors = collections.deque(maxlen=20)
+        self.last_scan = None
+        self.reset_day(now().date().isoformat())
+
+    # ---- state
+    def path(self):
+        return os.path.join(HOME, f"lowvol_{self.day}.json")
+
+    def reset_day(self, day):
+        self.day = day
+        cap = lv_num(self.cfg, "LV_CAPITAL")
+        self.acct = {"start": cap, "cash": cap, "open": {}, "closed": [], "curve": [], "trades_today": 0}
+        self.sym, self.hist, self.hist_at = {}, {}, {}
+        try:
+            s = json.load(open(self.path()))
+            self.acct = s.get("acct") or self.acct
+        except Exception:  # noqa
+            pass
+
+    def save(self):
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            json.dump({"acct": self.acct, "day": self.day}, open(self.path(), "w"), default=str)
+        except OSError:
+            pass
+
+    # ---- candles
+    def minute_bars(self, sym):
+        live = self.book.candles(sym)
+        return lv_merge_minutes(self.hist.get(sym) or [], live)
+
+    def candles5(self, sym, day=None):
+        d0 = dt.datetime.combine(dt.date.fromisoformat(day or self.day), dt.time(0, 0), IST).timestamp()
+        return [c for c in lv_agg5(self.minute_bars(sym)) if d0 <= c["t"] < d0 + 86400]
+
+    def backfill(self, syms):
+        """Today's exchange 1-minute history (needed when the program or the login started after 09:15). Rate-limited, best effort."""
+        app = self.app
+        if not app or not getattr(app, "feed", None) or not hasattr(app.feed, "tpseries") or not app.sh_auth or not app.sh_auth.session:
+            return 0
+        n = 0
+        st = dt.datetime.combine(now().date(), dt.time(9, 15), IST).timestamp()
+        for s in syms:
+            if time.time() - self.hist_at.get(s, 0) < 900 and s in self.hist:
+                continue
+            ins = instrument_of(app, s)
+            if not ins:
+                continue
+            try:
+                self.hist[s] = app.feed.tpseries(ins[0], ins[1], st, time.time())
+                self.hist_at[s] = time.time()
+                n += 1
+            except Exception as e:  # noqa
+                self.errors.append(f"{s}: history not available ({scrub(e, self.cfg)})"[:200])
+                self.hist_at[s] = time.time()
+            time.sleep(1.1)                                              # stay under Shoonya's documented rate limit
+        return n
+
+    # ---- decisions
+    def market_dir(self):
+        q = self.book.get("NIFTY")
+        if not q.get("p") or not q.get("pc") or q.get("src") not in LIVE_SRC:
+            return None, None
+        chg = (q["p"] / q["pc"] - 1) * 100
+        th = lv_num(self.cfg, "LV_MKT_PCT")
+        return (1 if chg >= th else -1 if chg <= -th else 0), chg
+
+    def levels(self, entry, stop, side):
+        risk = abs(entry - stop)
+        sgn = 1 if side == "CALL" else -1
+        return {"entry": round(entry, 2), "stop": round(stop, 2), "risk": round(risk, 2), "t": {f"1:{m}": round(entry + sgn * risk * m, 2) for m in (2, 3, 4)}}
+
+    def scan_symbol(self, sym, mdir, mchg, now_ts):
+        day_open = dt.datetime.combine(dt.date.fromisoformat(self.day), dt.time(9, 15), IST).timestamp()
+        cutoff = dt.datetime.combine(dt.date.fromisoformat(self.day), dt.time(0, 0), IST).timestamp() + lv_hm(self.cfg, "LV_CUTOFF") * 60
+        S = self.sym.setdefault(sym, {"rejected": [], "setup": None, "taken": False})
+        cs = [c for c in self.candles5(sym) if c["t"] + 300 <= now_ts]            # COMPLETED candles only
+        S["candles_seen"] = len(cs)
+        obs = [c for c in cs if day_open <= c["t"] < day_open + 900]
+        if now_ts < day_open + 900:
+            S.update(state="OBSERVING", reason=f"observation window 09:15-09:30: {len(obs)} of 3 candles complete; no trading before 09:30")
+            return S
+        if len(obs) < 3 or any(c["vmiss"] for c in obs):
+            S.update(state="NO SETUP", reason=f"opening candles incomplete ({len(obs)} of 3, volume {'missing' if any(c['vmiss'] for c in obs) else 'ok'}) - history for 09:15-09:30 not available, so no reference candle", ref=None)
+            return S
+        ref = min(obs, key=lambda c: (c["v"], c["t"]))
+        mean_v = sum(c["v"] for c in obs) / 3.0
+        S["ref"] = {k: ref[k] for k in ("t", "o", "h", "l", "c", "v")}
+        S["obs_mean_vol"] = round(mean_v)
+        if ref["v"] <= 0:
+            S.update(state="NO SETUP", reason="reference candle volume is zero/unavailable")
+            return S
+        if S.get("taken"):
+            S.update(state="TRADED", reason="one trade per symbol per day - already taken")
+            return S
+        q = self.book.get(sym)
+        nq = self.book.get("NIFTY")
+        sch = (q["p"] / q["pc"] - 1) * 100 if q.get("p") and q.get("pc") else None
+        after = [c for c in cs if c["t"] >= day_open + 900 and c["t"] < cutoff]
+        mult = lv_num(self.cfg, "LV_VOL_MULT")
+        rej = []
+        found = None
+        for c in after:
+            up_close, dn_close = c["c"] > ref["h"], c["c"] < ref["l"]
+            wick_up, wick_dn = c["h"] > ref["h"] and not up_close, c["l"] < ref["l"] and not dn_close
+            hm = dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M")
+            if wick_up or wick_dn:
+                rej.append(f"{hm}: false breakout - pierced the reference {'high' if wick_up else 'low'} but closed back inside")
+                continue
+            if not (up_close or dn_close):
+                continue
+            side = "CALL" if up_close else "PUT"
+            if mdir in (None, 0):
+                rej.append(f"{hm}: {side} breakout ignored - market direction {'unknown' if mdir is None else 'neutral'} (no forced trade)")
+                continue
+            if (side == "CALL") != (mdir == 1):
+                rej.append(f"{hm}: {side} breakout is against the market direction ({'bullish' if mdir == 1 else 'bearish'}) - rejected")
+                continue
+            if (side == "CALL" and c["c"] <= c["o"]) or (side == "PUT" and c["c"] >= c["o"]):
+                rej.append(f"{hm}: breakout candle colour does not agree with the direction - rejected")
+                continue
+            if c["vmiss"] or c["v"] < mult * mean_v:
+                rej.append(f"{hm}: weak volume confirmation ({c['v']:,} vs needed {mult * mean_v:,.0f}) - rejected")
+                continue
+            if sch is not None and mchg is not None and ((side == "CALL" and sch <= mchg) or (side == "PUT" and sch >= mchg)):
+                rej.append(f"{hm}: stock is not stronger/weaker than NIFTY ({sch:+.2f}% vs {mchg:+.2f}%) - rejected")
+                continue
+            found = (side, c)
+            break
+        S["rejected"] = rej[-6:]
+        if not found:
+            if now_ts >= cutoff:
+                S.update(state="NO SETUP", reason=f"no valid breakout before the {self.cfg.get('LV_CUTOFF') or LV_DEFAULTS['LV_CUTOFF']} cutoff" + (f" ({len(rej)} candidate(s) rejected)" if rej else ""))
+            else:
+                S.update(state="WATCHING", reason=f"reference candle {dt.datetime.fromtimestamp(ref['t'], IST).strftime('%H:%M')} (volume {ref['v']:,}); waiting for a closed candle beyond {ref['h']:.2f} / {ref['l']:.2f} with volume >= {mult * mean_v:,.0f}")
+            return S
+        side, c = found
+        stop = ref["l"] if side == "CALL" else ref["h"]
+        px = q.get("ask") if side == "CALL" else q.get("bid")
+        px = px or q.get("p")
+        if not px:
+            S.update(state="WAITING", reason="breakout confirmed but no live price")
+            return S
+        lv = self.levels(px, stop, side)
+        risk_pct = lv["risk"] / px * 100 if px else 99
+        if (side == "CALL" and px <= stop) or (side == "PUT" and px >= stop) or lv["risk"] <= 0:
+            S.update(state="REJECTED", reason="price already beyond the stop - setup invalid")
+            return S
+        if risk_pct > lv_num(self.cfg, "LV_MAX_RISK_PCT"):
+            S.update(state="REJECTED", reason=f"poor risk-reward: stop is {risk_pct:.2f}% away (max {lv_num(self.cfg, 'LV_MAX_RISK_PCT')}%)")
+            return S
+        if abs(px - c["c"]) > lv_num(self.cfg, "LV_MAX_CHASE_R") * lv["risk"]:
+            S.update(state="MISSED", reason=f"price moved {abs(px - c['c']):.2f} from the confirmation close (> {lv_num(self.cfg, 'LV_MAX_CHASE_R')}R) - not chasing")
+            return S
+        S["setup"] = {"side": side, "confirm_t": c["t"], "confirm_vol": c["v"], **lv}
+        S.update(state="SETUP", reason=f"{side} setup confirmed: closed {c['c']:.2f} beyond the reference candle with volume {c['v']:,}")
+        return S
+
+    def live_ok(self, sym):
+        q = self.book.get(sym)
+        return bool(q.get("recv")) and q.get("src") in LIVE_SRC and (time.time() - q["recv"]) <= float(cfgv(self.cfg, "ENTRY_MAX_AGE_MS")) / 1000.0
+
+    def cost(self, side, px, qty):
+        try:
+            t = side_costs(self.charges, self.broker, "EQ_INTRADAY", side, px, qty).get("total")
+        except Exception:  # noqa
+            t = None
+        return round(float(t), 2) if t is not None else round(px * qty * float(cfgv(self.cfg, "PAPER_COST_PCT")) / 100.0, 2)
+
+    def enter(self, sym, S):
+        st = S["setup"]
+        slip = lv_num(self.cfg, "LV_SLIP_BPS") / 10000.0
+        long_ = st["side"] == "CALL"
+        px = st["entry"] * (1 + slip if long_ else 1 - slip)
+        risk = abs(px - st["stop"])
+        qty = int(self.acct["start"] * lv_num(self.cfg, "LV_RISK_PCT") / 100.0 // risk) if risk > 0 else 0
+        qty = min(qty, int(self.acct["cash"] * 0.95 // px)) if long_ else qty
+        if qty < 1:
+            S.update(state="REJECTED", reason="position size is 0 at the allowed risk")
+            return
+        rr = lv_num(self.cfg, "LV_RR")
+        tgt = px + (risk * rr if long_ else -risk * rr)
+        fee = self.cost("BUY" if long_ else "SELL", px, qty)
+        self.acct["cash"] += (-px * qty if long_ else px * qty) - fee
+        self.acct["open"][sym] = {"sym": sym, "side": st["side"], "dir": "LONG" if long_ else "SHORT", "qty": qty, "entry": round(px, 2), "stop": st["stop"], "target": round(tgt, 2),
+                                  "targets": st["t"], "rr": rr, "risk_amount": round(risk * qty, 2), "reward_amount": round(risk * rr * qty, 2), "entry_fee": fee,
+                                  "opened": now().isoformat(timespec="seconds"), "reason": S["reason"]}
+        self.acct["trades_today"] += 1
+        S["taken"] = True
+        S.update(state="IN TRADE", reason=f"paper {'long' if long_ else 'short'} {qty} @ {px:.2f}, stop {st['stop']:.2f}, target {tgt:.2f}")
+        self.save()
+
+    def manage(self, sym, p, ts_exit=False):
+        o = self.acct["open"].get(sym)
+        if not o or not p:
+            return
+        long_ = o["dir"] == "LONG"
+        hit = None
+        if (long_ and p <= o["stop"]) or (not long_ and p >= o["stop"]):
+            hit, px = "STOP", min(p, o["stop"]) if long_ else max(p, o["stop"])
+        elif (long_ and p >= o["target"]) or (not long_ and p <= o["target"]):
+            hit, px = "TARGET", o["target"]
+        elif ts_exit:
+            hit, px = "SQUARE-OFF", p
+        if not hit:
+            return
+        slip = lv_num(self.cfg, "LV_SLIP_BPS") / 10000.0
+        px = px * (1 - slip if long_ else 1 + slip)
+        fee = self.cost("SELL" if long_ else "BUY", px, o["qty"])
+        gross = (px - o["entry"]) * o["qty"] * (1 if long_ else -1)
+        net = gross - fee - o["entry_fee"]
+        self.acct["cash"] += (px * o["qty"] if long_ else -px * o["qty"]) - fee
+        eq = self.acct["cash"] + sum((x["entry"] * x["qty"] if x["dir"] == "LONG" else -x["entry"] * x["qty"]) for k, x in self.acct["open"].items() if k != sym)
+        self.acct["closed"].append({**{k: o[k] for k in ("sym", "side", "dir", "qty", "entry", "stop", "target", "risk_amount", "opened")}, "exit": round(px, 2), "exit_reason": hit,
+                                    "closed": now().isoformat(timespec="seconds"), "gross": round(gross, 2), "charges": round(fee + o["entry_fee"], 2), "net": round(net, 2)})
+        del self.acct["open"][sym]
+        self.acct["curve"].append(round(self.acct["start"] + sum(t["net"] for t in self.acct["closed"]), 2))
+        self.sym.get(sym, {})["state"] = "CLOSED"
+        self.sym.get(sym, {})["reason"] = f"{hit} {net:+,.2f} net"
+        self.save()
+
+    def step(self, market="OPEN"):
+        """Called a few times a second from the main loop. Cheap when nothing changed (candles are rebuilt at most every 2 s)."""
+        t = now()
+        if t.date().isoformat() != self.day:
+            self.reset_day(t.date().isoformat())
+        ts = time.time()
+        if market != "OPEN" or t.weekday() >= 5:
+            self.last_scan = {"at": t.strftime("%H:%M:%S"), "note": f"market {market} - strategy idle"}
+            return
+        mins = t.hour * 60 + t.minute
+        for sym in list(self.acct["open"]):                            # exits are checked on every pass
+            q = self.book.get(sym)
+            if q.get("p") and q.get("src") in LIVE_SRC:
+                self.manage(sym, q["p"], ts_exit=mins >= lv_hm(self.cfg, "LV_SQUAREOFF"))
+        if ts - getattr(self, "_last", 0) < 2:
+            return
+        self._last = ts
+        mdir, mchg = self.market_dir()
+        self.mdir, self.mchg = mdir, mchg
+        syms = [s for s in self.book.snapshot() if s not in INDEX_NAMES and not s.startswith("OPT ")]
+        n = 0
+        for sym in syms:
+            try:
+                S = self.scan_symbol(sym, mdir, mchg, ts)
+                n += 1
+                if S.get("state") == "SETUP" and sym not in self.acct["open"]:
+                    if self.acct["trades_today"] >= lv_num(self.cfg, "LV_MAX_TRADES"):
+                        S.update(state="REJECTED", reason="max trades per day reached")
+                    elif len(self.acct["open"]) >= lv_num(self.cfg, "LV_MAX_POS"):
+                        S.update(state="REJECTED", reason="max open positions reached")
+                    elif mins >= lv_hm(self.cfg, "LV_CUTOFF"):
+                        S.update(state="REJECTED", reason="after the entry cutoff")
+                    elif not self.live_ok(sym):
+                        S.update(state="WAITING", reason="setup valid but the price is not live/fresh - entry refused")
+                    else:
+                        self.enter(sym, S)
+            except Exception as e:  # noqa
+                self.errors.append(f"{sym}: {e}"[:200])
+        self.last_scan = {"at": t.strftime("%H:%M:%S"), "scanned": n, "market_dir": mdir, "nifty_chg": round(mchg, 3) if mchg is not None else None}
+
+    # ---- numbers for the screens
+    def stats(self):
+        T = self.acct["closed"]
+        w = [x for x in T if x["net"] > 0]
+        l = [x for x in T if x["net"] <= 0]
+        gp, gl = sum(x["gross"] for x in T if x["gross"] > 0), sum(x["gross"] for x in T if x["gross"] <= 0)
+        eq = [self.acct["start"]] + self.acct["curve"]
+        pk, dd = eq[0], 0.0
+        for v in eq:
+            pk = max(pk, v)
+            dd = min(dd, (v - pk) / pk * 100 if pk else 0)
+        def side(s):
+            ts = [x for x in T if x["side"] == s]
+            return {"trades": len(ts), "net": round(sum(x["net"] for x in ts), 2), "wins": sum(1 for x in ts if x["net"] > 0)}
+        unreal = 0.0
+        for k, o in self.acct["open"].items():
+            p = self.book.get(k).get("p")
+            if p:
+                unreal += (p - o["entry"]) * o["qty"] * (1 if o["dir"] == "LONG" else -1)
+        return {"trades": len(T), "wins": len(w), "losses": len(l), "win_rate": round(len(w) / len(T) * 100, 1) if T else None,
+                "gross_profit": round(gp, 2), "gross_loss": round(gl, 2), "charges": round(sum(x["charges"] for x in T), 2),
+                "net": round(sum(x["net"] for x in T), 2), "unrealised": round(unreal, 2), "max_drawdown_pct": round(dd, 2),
+                "avg_rr": round(sum(x["net"] / x["risk_amount"] for x in T if x["risk_amount"]) / len([x for x in T if x["risk_amount"]]), 2) if any(x["risk_amount"] for x in T) else None,
+                "bullish": side("CALL"), "bearish": side("PUT"), "equity": round(self.acct["start"] + sum(x["net"] for x in T) + unreal, 2)}
+
+    def view(self):
+        t = now()
+        rows = []
+        for sym, S in sorted(self.sym.items()):
+            rows.append({"sym": sym, "state": S.get("state"), "reason": S.get("reason"), "ref": S.get("ref"), "rejected": S.get("rejected"), "setup": S.get("setup"), "candles": S.get("candles_seen")})
+        return {"strategy": "Opening low-volume 5-minute breakout", "mode": "PAPER", "day": self.day, "market_dir": getattr(self, "mdir", None), "nifty_chg": getattr(self, "mchg", None),
+                "last_scan": self.last_scan, "next_scan": "every 2 s while NSE is open (09:30-11:00 for new entries)", "symbols": rows[:120],
+                "positions": list(self.acct["open"].values()), "trades": self.acct["closed"][-60:], "stats": self.stats(), "errors": list(self.errors)[-5:],
+                "settings": {k: (self.cfg.get(k) or v) for k, v in LV_DEFAULTS.items()},
+                "history_symbols": len(self.hist), "universe": len(rows),
+                "note": "Paper equity trades (long for bullish, short for bearish). Option-contract selection is not part of this module."}
+
+
 # ------------------------------------------------------------------ app
 class App:
     def __init__(self, cfg):
@@ -3343,10 +3720,25 @@ class App:
         self.ipinfo = None
         self.delayed = None
         self.chain_tr = ChainTrader(cfg, self.book, self.notify, journal=self.journal)
+        self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
         self._chain_lock = threading.Lock()
+
+    def _lv_backfill_loop(self):
+        """Keeps today's 1-minute exchange history for the scanned symbols (so a late start still has the 09:15-09:30 candles)
+        and saves the day's completed 5-minute candles to disk for later review."""
+        while True:
+            try:
+                if self.market == "OPEN" and self.sh_auth and self.sh_auth.session and self.feed and getattr(self.feed, "state", "") == "LIVE":
+                    syms = [x for x in self.book.snapshot() if x not in INDEX_NAMES and not x.startswith("OPT ")]
+                    self.lv.backfill(syms)
+                    day = self.lv.day
+                    json.dump({x: self.lv.candles5(x) for x in syms}, open(os.path.join(HOME, f"lv5_{day}.json"), "w"))
+            except Exception as e:  # noqa
+                self.lv.errors.append(f"history: {scrub(e, self.cfg)}"[:200])
+            time.sleep(30)
 
     def refresh_ip(self, force=False):
         try:
@@ -3554,7 +3946,8 @@ class App:
     def build_watch(self):
         extra = [s.strip().upper() for s in (self.cfg.get("WATCH") or "").split(",") if s.strip()]
         sig = [b["symbol"] for b in self.trader.signals["buys"]] + list(self.trader.signals["sells"])
-        self.watch = list(dict.fromkeys(["NIFTY", "BANKNIFTY"] + list(self.paper.s["pos"]) + sig + extra))[:200]
+        lvu = NIFTY50.split(",") if (self.cfg.get("LV_UNIVERSE") or "NIFTY50").upper() != "OFF" else []     # symbols the low-volume strategy scans
+        self.watch = list(dict.fromkeys(["NIFTY", "BANKNIFTY"] + list(self.paper.s["pos"]) + sig + extra + lvu))[:200]
         self.tokens = {}
         if self.broker == "SHOONYA":
             for s, tok in sh_symbol_tokens(self.req, self.watch).items():
@@ -3620,6 +4013,7 @@ class App:
                                          f"Shoonya login works; then it switches to live ticks for {len(self.tokens)} symbols. Real orders: BLOCKED.")
             else:
                 self.trader.log("start", f"{self.broker}: connecting to {len(self.tokens)} symbols in {self.trader.mode()} mode")
+        threading.Thread(target=self._lv_backfill_loop, daemon=True).start()
         seen = {}
         last_portal = time.time()
         ver, last_slow, last_orders = -1, 0.0, 0.0
@@ -3651,6 +4045,10 @@ class App:
                 self.run_chain()
             except Exception as e:  # noqa
                 self.chain_tr.log(f"option decision error: {scrub(e, self.cfg)}")
+            try:
+                self.lv.step(self.market)
+            except Exception as e:  # noqa
+                self.lv.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
             for s, q in self.book.snapshot().items():                     # act on every symbol that ticked since last pass
                 if q.get("recv") != seen.get(s):
                     seen[s] = q.get("recv")
