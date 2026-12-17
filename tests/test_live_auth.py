@@ -131,3 +131,14 @@ def test_options_guard_rejects_partial_lots_and_unauthorised(VL):
     O._real_sent = VL.time.time()
     assert "duplicate" in O.options_guard(75, True, 5000)
     assert O.options_guard(75, False, None) is None            # a protective exit is never blocked by the duplicate window
+
+
+def test_stale_calendar_snapshot_does_not_block_market_hours(monkeypatch):
+    import datetime as dt, sys, pathlib
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "runner"))
+    import vision_live as V
+    cal = {"state": "CLOSED", "local_time": "2026-12-17 03:22"}
+    monkeypatch.setattr(V, "now", lambda: dt.datetime(2026, 12, 17, 10, 15, tzinfo=V.IST))
+    assert V.market_state(cal) == "OPEN"            # snapshot is 7 hours old -> follow the clock
+    monkeypatch.setattr(V, "now", lambda: dt.datetime(2026, 12, 17, 3, 25, tzinfo=V.IST))
+    assert V.market_state(cal) == "CLOSED"          # fresh snapshot is trusted
