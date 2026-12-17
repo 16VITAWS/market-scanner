@@ -414,9 +414,16 @@ def tick_round(x, up):
 
 def market_state(cal=None):
     """Portal calendar is the authority (holidays); local clock is the fallback."""
-    if cal and cal.get("state"):
-        return cal["state"]
     t = now()
+    if cal and cal.get("state"):
+        # The calendar file is a SNAPSHOT written by a scheduled job (often hours earlier, e.g. 03:22 = "CLOSED").
+        # Trust it only while it is fresh; otherwise a night-time "CLOSED" would block every trade all day.
+        try:
+            snap = dt.datetime.strptime(str(cal.get("local_time"))[:16], "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+            if abs((t - snap).total_seconds()) <= 600:
+                return cal["state"]
+        except Exception:  # noqa
+            pass
     if t.weekday() >= 5:
         return "CLOSED"
     if dt.time(9, 15) <= t.time() <= dt.time(15, 30):
