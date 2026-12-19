@@ -33,7 +33,8 @@ function draw(){
  const el=$('#ixChart'),d=X.cd;if(!el)return;
  if(!d||!d.n){el.innerHTML=`<p class="mut"><b>${esc(X.sym)}</b>: no completed 5-minute candles (${esc((d||{}).source||'')}). Nothing is estimated.</p>`;return}
  const n=X.upto==null?d.n:Math.min(X.upto,d.n),W=900,H=300,pad=40,bw=Math.max(3,Math.min(18,(W-pad*2)/d.n*.7));
- const hs=d.h.slice(0,n),ls=d.l.slice(0,n),hi=Math.max(...hs),lo=Math.min(...ls),y=v=>10+(hi-v)/(hi-lo||1)*(H-70),x=i=>pad+(i+.5)*(W-pad*2)/d.n;
+ const fa=window.FIB&&X.fib!==false?FIB.analyse(d,n):null;
+ const hs=d.h.slice(0,n),ls=d.l.slice(0,n);let hi=Math.max(...hs),lo=Math.min(...ls);if(fa&&fa.ok){const nb=[...fa.above.slice(0,2),...fa.below.slice(0,2)].map(q=>q.p),r0=hi-lo||1;hi=Math.max(hi,...nb.filter(p=>p>hi&&p<hi+r0*.6));lo=Math.min(lo,...nb.filter(p=>p<lo&&p>lo-r0*.6))}const y=v=>10+(hi-v)/(hi-lo||1)*(H-70),x=i=>pad+(i+.5)*(W-pad*2)/d.n;
  const vm=Math.max(...d.v.slice(0,n),1);
  // reference candle = lowest volume of the first three (only once those exist)
  let ref=-1;if(n>=3){ref=0;for(let i=1;i<3;i++)if(d.v[i]<d.v[ref])ref=i}
@@ -42,13 +43,16 @@ function draw(){
  for(let i=0;i<n;i++){const up=d.c[i]>=d.o[i],c=up?'#2a9d8f':'#d62828';
   svg+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(d.h[i])}" y2="${y(d.l[i])}" stroke="${c}"/><rect x="${x(i)-bw/2}" y="${y(Math.max(d.o[i],d.c[i]))}" width="${bw}" height="${Math.max(1,Math.abs(y(d.o[i])-y(d.c[i])))}" fill="${c}"${i===ref?' stroke="#000" stroke-width="2"':''}><title>${d.d[i].slice(11,16)} O ${d.o[i]} H ${d.h[i]} L ${d.l[i]} C ${d.c[i]} Vol ${Number(d.v[i]).toLocaleString('en-IN')}</title></rect>`;
   svg+=`<rect x="${x(i)-bw/2}" y="${H-5-d.v[i]/vm*50}" width="${bw}" height="${d.v[i]/vm*50}" fill="${i===ref?'#f4a261':'#8d99ae'}"/>`}
+ if(fa&&fa.ok)svg+=FIB.lines(fa,y,pad,W-pad,[lo,hi]);
  svg+='</svg>';
  const k=n-1,e=d.vmiss&&d.vmiss[k];
  el.innerHTML=`<div class="row"><b>${esc(X.sym)}</b><span class="pill">${d.date} · ${d.n} completed candles</span><span class="pill">${esc(d.source)}</span></div>${svg}
  <p class="mut">Dashed lines = reference candle high/low (lowest volume of the first three, outlined). Bars below = exact exchange volume (orange = reference). Hover a candle for OHLC.</p>
+ <label class="mut"><input type="checkbox" id="ixFib" ${X.fib===false?'':'checked'}> Auto Fibonacci + support/resistance (uses only the candles shown)</label>${window.FIB&&X.fib!==false?FIB.table(fa):''}
  <div class="row"><button class="btn sm grey" id="ixRs">⏮ start</button><button class="btn sm grey" id="ixPv">‹</button><button class="btn sm" id="ixPl">▶ play</button><button class="btn sm grey" id="ixNx">›</button><button class="btn sm grey" id="ixEn">⏭ end</button>
  <select id="ixSp"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select><span class="pill">Showing ${n} of ${d.n} · later candles hidden</span></div>
  ${k>=0?`<p>Candle <b>${d.d[k].slice(11,16)}</b>: O ${d.o[k]} H ${d.h[k]} L ${d.l[k]} C ${d.c[k]} · volume ${e?'UNAVAILABLE':Number(d.v[k]).toLocaleString('en-IN')} · ${d.c[k]>=d.o[k]?'bullish':'bearish'} body ${n2(Math.abs(d.c[k]-d.o[k]))}, upper wick ${n2(d.h[k]-Math.max(d.o[k],d.c[k]))}, lower wick ${n2(Math.min(d.o[k],d.c[k])-d.l[k])}${ref>=0&&k>2?` · ${d.c[k]>d.h[ref]?'<b class="hl-ok">closed ABOVE the reference high</b>':d.c[k]<d.l[ref]?'<b class="hl-bad">closed BELOW the reference low</b>':d.h[k]>d.h[ref]||d.l[k]<d.l[ref]?'pierced the reference level but closed inside (false-breakout risk)':'inside the reference range'}`:''}</p>`:''}`;
+ $('#ixFib').onchange=e=>{X.fib=e.target.checked;draw()};
  const go=u=>{X.upto=Math.max(1,Math.min(d.n,u));draw()};
  $('#ixRs').onclick=()=>{clearInterval(X.timer);go(1)};$('#ixEn').onclick=()=>{clearInterval(X.timer);X.upto=null;draw()};
  $('#ixPv').onclick=()=>go((X.upto==null?d.n:X.upto)-1);$('#ixNx').onclick=()=>go((X.upto==null?d.n:X.upto)+1);
@@ -61,12 +65,17 @@ function draw(){
 const BN={pairs:['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','DOGEUSDT'],rows:null,err:null};
 async function bnLoad(){try{const u='https://data-api.binance.vision/api/v3/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(BN.pairs));const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);BN.rows=await r.json();BN.err=null}catch(e){BN.rows=null;BN.err=String(e.message||e)}}
 function bnHtml(){return `<div class="card"><h3>Binance spot (public data) <span class="tag PAPER">READ-ONLY</span></h3>${BN.rows?`<div class="tbl"><table><tr><th>Pair</th><th>Last</th><th>24h %</th><th>High</th><th>Low</th><th>Volume</th><th>Range position</th></tr>${BN.rows.map(r=>{const p=(+r.lastPrice-+r.lowPrice)/((+r.highPrice-+r.lowPrice)||1);return `<tr><td><b>${esc(r.symbol)}</b></td><td>${n2(+r.lastPrice)}</td><td class="${cl(+r.priceChangePercent)}">${n2(+r.priceChangePercent)}%</td><td>${n2(+r.highPrice)}</td><td>${n2(+r.lowPrice)}</td><td>${n2(+r.volume,0)}</td><td>${n2(p*100,0)}% of day range</td></tr>`}).join('')}</table></div><p class="mut">Source: Binance public API, fetched live by this browser. No Binance account, key or order is involved; futures data and Binance paper trading are not on this screen.</p>`:`<p class="mut"><b>DATA UNAVAILABLE</b> - Binance's public API did not answer (${esc(BN.err||'not loaded')}). Binance blocks some countries/networks. Nothing is estimated.</p>`}</div>`}
+
+function bnLinkHtml(L){const b=L&&L.binance;
+ const body=!L?'<p class="mut">Laptop runner not reachable - DATA UNAVAILABLE.</p>':!b?'<p class="mut">Restart VISION-LIVE.bat to get the Binance connector.</p>':
+ b.connected?`<div class="row"><span class="pill">Key <b>${esc(b.key)}</b></span><span class="pill">${esc(b.permissions)}</span><span class="pill">Trading: <b>${esc(b.trading)}</b></span></div>${b.balances&&b.balances.assets?`<div class="tbl"><table><tr><th>Asset</th><th>Free</th><th>Locked</th></tr>${b.balances.assets.map(a=>`<tr><td>${esc(a.asset)}</td><td>${n2(a.free,6)}</td><td>${n2(a.locked,6)}</td></tr>`).join('')||'<tr><td colspan=3 class="mut">No balances</td></tr>'}</table></div>`:`<p class="mut">Balances: ${esc((b.balances||{}).error||'loading')}</p>`}`:'<p class="mut">Not connected.</p>';
+ return `<div class="card"><h3>Binance account link (read-only)</h3>${body}<p><a class="btn sm" target="_blank" href="${LIVE_URL}/binance">Connect / change key on this laptop</a></p><p class="mut">Your secret is typed only on the laptop's own page (127.0.0.1) and saved only on this laptop, never on GitHub or this website. The key is accepted only if Binance says it is Read-only; keys that can trade or withdraw are refused. Binance trading is locked: no order function exists.</p></div>`}
 R.intraday=async function(){
  const el=$('#s-intraday');if(!el)return;
  const css='<style>.pos{color:#2a9d8f}.neg{color:#d62828}</style>';
  const paint=async()=>{const L=hubFresh()||await laptopState();if((location.hash||'').slice(1)!=='intraday'){clearInterval(R.intraday.t);return}
   if($('#ixChart')&&X.cd&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#ixChart'))return;
-  const keep=X.cd;el.innerHTML=css+'<h1>Intraday 5-min <span class="tag PAPER">PAPER</span></h1><p class="sub">Opening low-volume breakout on live exchange ticks. Paper only - no order can leave this page.</p>'+view(L)+bnHtml();X.cd=keep;if(keep)draw();
+  const keep=X.cd;el.innerHTML=css+'<h1>Intraday 5-min <span class="tag PAPER">PAPER</span></h1><p class="sub">Opening low-volume breakout on live exchange ticks. Paper only - no order can leave this page.</p>'+view(L)+bnLinkHtml(L)+bnHtml();X.cd=keep;if(keep)draw();
   $$('[data-chart]',el).forEach(b=>b.onclick=()=>loadCandles(b.dataset.chart))};
  await bnLoad();await paint();setInterval(()=>{if((location.hash||'').slice(1)==='intraday')bnLoad()},30000);clearInterval(R.intraday.t);R.intraday.t=setInterval(()=>{if(!X.timer)paint()},5000)};
 })();

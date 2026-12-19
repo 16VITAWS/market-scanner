@@ -76,13 +76,14 @@ function analyse(cd,i){const O=cd.o[i],H=cd.h[i],L=cd.l[i],C=cd.c[i],V=cd.v?cd.v
  const next=`${dir==='BULLISH'?'Bullish':dir==='BEARISH'?'Bearish':'Neutral'} read: next candle should close ${dir==='BEARISH'?'below '+num(L)+' to confirm continuation, or above '+num(H)+' to negate it':'above '+num(H)+' to confirm continuation, or below '+num(L)+' to negate it'}${rv!=null?', ideally with volume above this candle\'s':''}.`;
  const R=H-L;return{O,H,L,C,V,rng,body,up,lo,dir,rv,clv,hh,ll,tags,vol,conf,who,next,pv,avg,pC,
   bull:{entry:H,stop:L,risk:R,t:[2,3,4].map(m=>H+R*m)},bear:{entry:L,stop:H,risk:R,t:[2,3,4].map(m=>L-R*m)}}}
-function svg(cd,sel){const n=Math.min(60,cd.d.length),s=cd.d.length-n,W=900,Hh=300,pad=8,vh=60,ch=Hh-vh-pad*2;const hi=Math.max(...cd.h.slice(s)),lo=Math.min(...cd.l.slice(s)),vm=Math.max(1,...(cd.v||[]).slice(s));const bw=(W-pad*2)/n,y=p=>pad+(hi-p)/(hi-lo||1)*ch;
+function svg(cd,sel){const n=Math.min(60,cd.d.length),s=cd.d.length-n,W=900,Hh=300,pad=8,vh=60,ch=Hh-vh-pad*2;const fa=window.FIB&&CA.fib!==false?FIB.analyse(cd):null;let hi=Math.max(...cd.h.slice(s)),lo=Math.min(...cd.l.slice(s));if(fa&&fa.ok){const nb=[...fa.above.slice(0,2),...fa.below.slice(0,2)].map(x=>x.p);hi=Math.max(hi,...nb.filter(p=>p>hi&&p<hi+(hi-lo)*.6));lo=Math.min(lo,...nb.filter(p=>p<lo&&p>lo-(hi-lo)*.6))}const vm=Math.max(1,...(cd.v||[]).slice(s));const bw=(W-pad*2)/n,y=p=>pad+(hi-p)/(hi-lo||1)*ch;
  let o=`<svg class="cd-svg" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">`;
  for(let k=0;k<n;k++){const i=s+k,x=pad+k*bw+bw/2,up=cd.c[i]>=cd.o[i],col=up?'#2FE39A':'#FF5C7A';
   if(i===sel)o+=`<rect x="${x-bw/2}" y="0" width="${bw}" height="${Hh}" fill="rgba(56,225,255,.15)"/>`;
   o+=`<line x1="${x}" x2="${x}" y1="${y(cd.h[i])}" y2="${y(cd.l[i])}" stroke="${col}"/><rect x="${x-bw*.32}" y="${Math.min(y(cd.o[i]),y(cd.c[i]))}" width="${bw*.64}" height="${Math.max(1,Math.abs(y(cd.o[i])-y(cd.c[i])))}" fill="${col}"/>`;
   if(cd.v&&cd.v[i]>0){const vhh=cd.v[i]/vm*vh;o+=`<rect x="${x-bw*.32}" y="${Hh-pad-vhh}" width="${bw*.64}" height="${vhh}" fill="${col}" opacity=".45"/>`}
   o+=`<rect data-i="${i}" x="${x-bw/2}" y="0" width="${bw}" height="${Hh}" fill="transparent"/>`}
+ if(fa&&fa.ok)o+=FIB.lines(fa,y,pad,W-pad,[lo,hi]);
  return o+'</svg>'}
 async function loadCA(){CA.err='';try{CA.cd=await candles(CA.sym,CA.iv);CA.i=CA.cd.d.length-1}catch(e){CA.cd=null;CA.err=`No ${CA.iv==='1d'?'daily':CA.iv} candle file for ${CA.sym}. `+(CA.iv==='1d'?'It covers core instruments, Nifty-500 and F&O stocks the engine could download.':'Intraday candles exist only when the laptop runner has recorded them: DATA UNAVAILABLE.')}}
 function detail(){const cd=CA.cd,i=CA.i,a=analyse(cd,i),k=x=>x==null?'—':num(x);
@@ -101,7 +102,7 @@ R.candle=async function(){const el=$('#s-candle');const list=(API.candles_index&
  el.innerHTML=css+`<h1>Candle Analysis <span class="tag PAPER">PAPER</span></h1><p class="sub">Click any candle to see its exact OHLC and volume, wick and body size, volume versus previous candles, who dominated, breakout/rejection checks and what the next candle must do. Bars below the candles are each candle's own volume.</p>
  <div class="uv-row"><b>Symbol</b><input id="caSym" list="caList" value="${esc(CA.sym)}"><datalist id="caList">${list.map(s=>`<option value="${esc(s)}">`).join('')}</datalist><select id="caIv"><option value="1d">Daily</option><option value="5m">5-minute</option><option value="15m">15-minute</option><option value="1h">1-hour</option></select><button class="btn sm" id="caGo">Load</button> <button class="btn sm grey" id="caPrev">‹ prev</button><button class="btn sm grey" id="caNext">next ›</button></div><div id="caBody"></div>`;
  $('#caIv').value=CA.iv;const draw=()=>{const b=$('#caBody');if(CA.err){b.innerHTML=`<div class="danger"><b>DATA UNAVAILABLE.</b> ${esc(CA.err)} Nothing is estimated.</div>`;return}if(!CA.cd){b.innerHTML='<p class="mut">Loading...</p>';return}
-  b.innerHTML=`<div class="card" style="padding:8px">${svg(CA.cd,CA.i)}</div>${detail()}`;$$('rect[data-i]',b).forEach(r=>r.onclick=()=>{CA.i=+r.dataset.i;draw()})};
+  b.innerHTML=`<div class="card" style="padding:8px"><label class="mut"><input type="checkbox" id="caFib" ${CA.fib===false?'':'checked'}> Auto Fibonacci + support/resistance</label>${svg(CA.cd,CA.i)}</div>${window.FIB&&CA.fib!==false?FIB.table(FIB.analyse(CA.cd)):''}${detail()}`;$('#caFib',b).onchange=e=>{CA.fib=e.target.checked;draw()};$$('rect[data-i]',b).forEach(r=>r.onclick=()=>{CA.i=+r.dataset.i;draw()})};
  const go=async()=>{CA.sym=$('#caSym').value.trim().toUpperCase()||'NIFTY';CA.iv=$('#caIv').value;await loadCA();draw()};$('#caGo').onclick=go;
  $('#caPrev').onclick=()=>{if(CA.cd&&CA.i>0){CA.i--;draw()}};$('#caNext').onclick=()=>{if(CA.cd&&CA.i<CA.cd.d.length-1){CA.i++;draw()}};
  if(!CA.cd&&!CA.err)await loadCA();draw()};
