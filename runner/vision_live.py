@@ -33,6 +33,7 @@ Status: written against the official SDKs. NOT YET TESTED against a live account
 Nothing here is investment advice.
 """
 import os, sys, json, time, math, threading, datetime as dt, traceback, hmac, base64, struct, hashlib, collections, statistics
+import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -3064,7 +3065,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3190,6 +3191,8 @@ def make_handler(app):
             if self.path == "/":
                 b = PAGE.encode(); self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            elif self.path == "/binance":
+                b = BN_FORM.encode(); self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             elif self.path == "/shoonya/login" and app.sh_auth:
                 self.send_response(302); self.send_header("Location", app.sh_auth.login_url()); self.end_headers()
             elif self.path.startswith("/shoonya/callback") and app.sh_auth:
@@ -3251,6 +3254,19 @@ def make_handler(app):
                 except ValueError:
                     body = {}
             tf = getattr(getattr(app, "safety", None), "twofa", None)
+            if self.path in ("/binance/connect", "/binance/disconnect"):
+                if origin and origin not in LOCAL_ORIGINS:      # the key can be entered ONLY on this laptop's own screen
+                    self.send_error(403); return
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    bd = json.loads(self.rfile.read(min(n, 4000)).decode("utf-8", "ignore") or "{}")
+                except ValueError:
+                    bd = {}
+                r = app.bn.connect(str(bd.get("key") or ""), str(bd.get("secret") or "")) if self.path.endswith("connect") else app.bn.disconnect()
+                if r.get("ok"):
+                    app.journal.add("BINANCE_LINK", "Binance read-only key " + ("saved" if self.path.endswith("connect") else "removed"), source="user")
+                b = json.dumps(r).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
             if self.path.startswith("/2fa/"):
                 if tf is None:
                     self.send_error(404); return
@@ -3688,6 +3704,105 @@ class OpeningLowVol:
                 "note": "Paper equity trades (long for bullish, short for bearish). Option-contract selection is not part of this module."}
 
 
+# ------------------------------------------------------------------ Binance link (READ-ONLY key stored on this laptop; no order function exists)
+BN_HOSTS = ("https://api.binance.com", "https://data-api.binance.vision")
+BN_FORM = """<html><body style='font:17px system-ui;background:#0B1220;color:#E8EEF8;padding:32px;max-width:640px'>
+<h2>Connect Binance (read-only)</h2>
+<p>Create the key on Binance: <b>Profile &rarr; API Management &rarr; Create API &rarr; System generated</b>. Tick <b>Enable Reading ONLY</b>.
+<b>Do not tick Trading or Withdrawals.</b> If you can, restrict the key to this laptop's IP. The key stays on this laptop; it is never sent to GitHub or to this website.</p>
+<p>API key<br><input id=k style='width:100%;padding:8px' autocomplete=off></p>
+<p>Secret<br><input id=s type=password style='width:100%;padding:8px' autocomplete=off></p>
+<button id=b style='padding:10px 18px'>Check &amp; save</button> <button id=d style='padding:10px 18px'>Disconnect</button>
+<pre id=m style='white-space:pre-wrap'></pre>
+<script>const P=(p,b)=>fetch(p,{method:'POST',headers:{'X-Vision':'1','Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json());
+document.getElementById('b').onclick=async()=>{const m=document.getElementById('m');m.textContent='checking with Binance...';const r=await P('/binance/connect',{key:document.getElementById('k').value.trim(),secret:document.getElementById('s').value.trim()});document.getElementById('s').value='';m.textContent=r.msg};
+document.getElementById('d').onclick=async()=>{const r=await P('/binance/disconnect');document.getElementById('m').textContent=r.msg};</script></body></html>"""
+
+
+class BinanceLink:
+    """Stores a Binance API key pair in HOME/binance.json (this laptop only) after proving it is READ-ONLY. It reads balances and prices.
+    There is deliberately no order, transfer or withdrawal call anywhere in this class; live Binance trading stays unavailable."""
+
+    def __init__(self, session=None):
+        self.path = os.path.join(HOME, "binance.json")
+        if session is None:
+            import requests as session
+        self.req = session
+        self.info = {}
+        try:
+            self.cred = json.load(open(self.path))
+        except Exception:  # noqa
+            self.cred = {}
+
+    def _signed(self, host, path, params=None):
+        q = dict(params or {}, timestamp=int(time.time() * 1000), recvWindow=10000)
+        qs = urllib.parse.urlencode(q)
+        sig = hmac.new(self.cred["secret"].encode(), qs.encode(), hashlib.sha256).hexdigest()
+        return self.req.get(f"{host}{path}?{qs}&signature={sig}", headers={"X-MBX-APIKEY": self.cred["key"]}, timeout=15)
+
+    def connect(self, key, secret):
+        if not key or not secret or len(key) < 20 or len(secret) < 20:
+            return {"ok": False, "msg": "Paste both the API key and the secret."}
+        old = self.cred
+        self.cred = {"key": key, "secret": secret}
+        try:
+            r = self._signed(BN_HOSTS[0], "/sapi/v1/account/apiRestrictions")
+            j = r.json()
+        except Exception as e:  # noqa
+            self.cred = old
+            return {"ok": False, "msg": f"Could not reach Binance ({type(e).__name__}). It may be blocked on this network - nothing was saved."}
+        if r.status_code != 200 or "enableReading" not in j:
+            self.cred = old
+            return {"ok": False, "msg": f"Binance refused the key: {str(j.get('msg') or r.status_code)[:140]} - nothing was saved."}
+        if j.get("enableWithdrawals") or j.get("enableInternalTransfer") or j.get("permitsUniversalTransfer"):
+            self.cred = old
+            return {"ok": False, "msg": "This key can WITHDRAW or TRANSFER money. For your safety it was NOT saved. Edit the key on Binance to 'Enable Reading' only (no withdrawals, no transfers) and try again."}
+        if j.get("enableSpotAndMarginTrading") or j.get("enableFutures") or j.get("enableMargin"):
+            self.cred = old
+            return {"ok": False, "msg": "This key can TRADE. Trading stays locked in this system, so it was NOT saved. Use a key with 'Enable Reading' only."}
+        if not j.get("enableReading"):
+            self.cred = old
+            return {"ok": False, "msg": "The key has no read permission - nothing was saved."}
+        os.makedirs(HOME, exist_ok=True)
+        json.dump({"key": key, "secret": secret, "saved": now().isoformat(timespec="seconds"), "ip_restricted": bool(j.get("ipRestrict"))}, open(self.path, "w"))
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+        self.cred = json.load(open(self.path))
+        return {"ok": True, "msg": "Connected: read-only key verified and saved on this laptop." + ("" if j.get("ipRestrict") else " Tip: restrict the key to your IP on Binance.")}
+
+    def disconnect(self):
+        self.cred, self.info = {}, {}
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+        return {"ok": True, "msg": "Binance key removed from this laptop."}
+
+    def balances(self):
+        if not self.cred.get("key"):
+            return None
+        try:
+            r = self._signed(BN_HOSTS[0], "/api/v3/account")
+            j = r.json()
+            if r.status_code != 200:
+                return {"error": str(j.get("msg") or r.status_code)[:120]}
+            bal = [{"asset": b["asset"], "free": float(b["free"]), "locked": float(b["locked"])} for b in j.get("balances", []) if float(b["free"]) + float(b["locked"]) > 0]
+            return {"assets": bal[:30], "at": now().strftime("%H:%M:%S")}
+        except Exception as e:  # noqa
+            return {"error": f"{type(e).__name__}"}
+
+    def status(self):
+        k = self.cred.get("key")
+        if not k:
+            return {"connected": False, "mode": "NOT CONNECTED", "note": "Open the laptop screen /binance to connect a read-only key."}
+        if time.time() - self.info.get("t", 0) > 60:
+            self.info = {"t": time.time(), "bal": self.balances()}
+        return {"connected": True, "key": k[:4] + "…" + k[-4:], "saved": self.cred.get("saved"), "permissions": "READ-ONLY (verified when saved)", "trading": "LOCKED - no Binance order function exists",
+                "balances": self.info.get("bal")}
+
+
 # ------------------------------------------------------------------ app
 class App:
     def __init__(self, cfg):
@@ -3721,6 +3836,7 @@ class App:
         self.delayed = None
         self.chain_tr = ChainTrader(cfg, self.book, self.notify, journal=self.journal)
         self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
+        self.bn = BinanceLink()
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
