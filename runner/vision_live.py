@@ -1128,9 +1128,15 @@ def nfo_index_options(http, underlyings):
     r.raise_for_status()
     z = zipfile.ZipFile(io.BytesIO(r.content))
     out = {u: {} for u in underlyings}
+    futs = {}
     for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")):
         g = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
         u = g.get("symbol")
+        if u in out and g.get("instrument") == "FUTIDX":                    # index futures: contract list comes only from the exchange master
+            fe = _expiry_date(g.get("expiry"))
+            if fe:
+                futs.setdefault(u, []).append({"expiry": fe, "token": g["token"], "tsym": g.get("tradingsymbol"), "lot": int(float(g.get("lotsize") or 0))})
+            continue
         if u not in out or not g.get("instrument", "").startswith("OPTIDX") or g.get("optiontype") not in ("CE", "PE"):
             continue
         e = _expiry_date(g.get("expiry"))
@@ -1142,7 +1148,12 @@ def nfo_index_options(http, underlyings):
             continue
         out[u].setdefault(e, {}).setdefault(k, {})[g["optiontype"]] = {
             "token": g["token"], "tsym": g.get("tradingsymbol"), "lot": int(float(g.get("lotsize") or 0)), "tick": float(g.get("ticksize") or 0.05)}
+    nfo_index_options.futures = futs
     return out
+
+
+def fut_sym(u, expiry):
+    return f"FUT {u} {expiry}"
 
 
 def chain_window(master, underlying, spot, n=5, min_dte=1, today=None):
@@ -2924,9 +2935,33 @@ def candles_json(app, sym):
     for e in app.journal.tail(800):
         if e.get("symbol") == sym and e["type"] in ("SIGNAL_REJECTED", "SIGNAL_INVALIDATED") and e.get("price"):
             mk.append({"ts": e["ts"] / 1000, "price": e["price"], "type": "REJECTED", "text": "signal not executed", "msg": e["msg"], "mode": e["mode"]})
+    try:
+        for o in list(app.lv.acct["open"].values()) + list(app.lv.acct["closed"]):
+            if o.get("sym") == sym and o.get("opened"):
+                mk.append({"ts": dt.datetime.fromisoformat(o["opened"]).timestamp(), "price": o["entry"], "type": "AUTO_BUY" if o.get("dir") == "LONG" else "AUTO_SELL",
+                           "text": f"5m LV {o.get('dir')} {o['qty']}", "mode": "PAPER"})
+                if o.get("closed"):
+                    mk.append({"ts": dt.datetime.fromisoformat(o["closed"]).timestamp(), "price": o["exit"], "type": "EXIT", "text": f"exit {o.get('exit_reason')}", "mode": "PAPER"})
+                else:
+                    lines += [{"price": o["entry"], "kind": "ENTRY"}, {"price": o.get("stop"), "kind": "SL"}, {"price": o.get("target"), "kind": "TARGET"}]
+    except Exception:  # noqa
+        pass
     return {"sym": sym, "tf": "1m", "candles": candles, "markers": [m for m in mk if m["ts"] and m["price"]], "lines": [l for l in lines if l["price"]],
             "source": (f"Shoonya 1-min history ({len(hist)}) + " if hist else "") + f"live ticks ({len(bars)} candles since this program started)",
             "note": note, "last_tick": ist_ms(app.book.get(sym).get("recv"))}
+
+
+def contracts_view(app):
+    """Every futures / option contract the runner is streaming right now, with its live price - so the portal can chart them."""
+    snap = app.book.snapshot()
+    px = lambda k: (snap.get(k) or {}).get("p")
+    out = {"futures": [{"sym": k, "ltp": px(k)} for k in sorted(getattr(app, "futs", {}).values())], "options": {}}
+    for u, ch in (getattr(app, "chains", {}) or {}).items():
+        rows = [{"strike": r["strike"], "ce": chain_sym(u, ch["expiry"], r["strike"], "CE"), "pe": chain_sym(u, ch["expiry"], r["strike"], "PE")} for r in ch["rows"]]
+        for r in rows:
+            r["ce_ltp"], r["pe_ltp"] = px(r["ce"]), px(r["pe"])
+        out["options"][u] = {"expiry": str(ch["expiry"]), "atm": ch["atm"], "rows": rows}
+    return out
 
 
 def candles5_json(app, sym, day=None):
@@ -3072,7 +3107,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3925,6 +3960,18 @@ class App:
                 self.nfo, self.nfo_day = nfo_index_options(self.req, unds), now().date()
             except Exception as e:  # noqa
                 self.chain_tr.log(f"option list download failed ({scrub(e, self.cfg)}) - retry in a minute"); return
+        try:                                                                # nearest (current-month) index future of each underlying: streamed so it can be charted
+            fs = getattr(nfo_index_options, "futures", {}) or {}
+            more = {}
+            for u in unds:
+                live = sorted((f for f in fs.get(u, []) if f["expiry"] >= now().date()), key=lambda f: f["expiry"])[:2]
+                for f in live:
+                    more[f"NFO|{f['token']}"] = fut_sym(u, f["expiry"].isoformat())
+            if more and hasattr(self.feed, "add_tokens"):
+                self.feed.add_tokens(more)
+            self.futs = more
+        except Exception as e:  # noqa
+            self.chain_tr.log(f"futures subscription failed: {scrub(e, self.cfg)}")
         n = int(self.cfg.get("OPT_CHAIN_STRIKES") or CHAIN_DEFAULTS["OPT_CHAIN_STRIKES"])
         mdte = int(self.cfg.get("OPT_MIN_DTE") or CHAIN_DEFAULTS["OPT_MIN_DTE"])
         for u in unds:
