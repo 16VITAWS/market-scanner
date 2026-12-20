@@ -7,7 +7,7 @@
 const CFG=window.FIREBASE_CONFIG||{};
 const USER_KEYS=['manual_uv','scan_acct','scan_risk','scan_rr'];       // per-person data (keys in store, prefix vision2:)
 const PFX='vision2:';
-window.ACCOUNTS={on:!!CFG.apiKey||!!window.__ACCOUNTS_ADAPTER,user:null};
+window.ACCOUNTS={on:!!CFG.apiKey||!!window.__ACCOUNTS_ADAPTER,user:null,admin:false,pending:0};
 if(!window.ACCOUNTS.on)return;
 const st=document.createElement('style');
 st.textContent=`#acctGate{position:fixed;inset:0;z-index:100000;background:#071120;color:#E7F0FF;display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit}
@@ -29,17 +29,26 @@ const draw=(msg)=>{gate.innerHTML=`<form id="acctForm"><h2>16VITAWS AI</h2><p>${
   <p style="margin-top:12px">Your manual practice trades are stored under your own account and no other user can read them. Real trading stays locked.</p></form>`;
   gate.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;draw()});
   gate.querySelector('form').onsubmit=async e=>{e.preventDefault();const em=gate.querySelector('#acEmail').value.trim(),pw=(gate.querySelector('#acPw')||{}).value,er=gate.querySelector('#acErr'),go=gate.querySelector('#acGo');
-    go.disabled=true;er.textContent='';try{if(mode==='in')await AD.signIn(em,pw);else if(mode==='up')await AD.signUp(em,pw);else{await AD.reset(em);er.style.color='#2FE39A';er.textContent='If that email has an account, a reset link is on its way.'}}
+    go.disabled=true;er.textContent='';try{const lk=lockLeft();if(mode==='in'&&lk>0)throw new Error('LOCKED:'+lk);if(mode==='in'){try{await AD.signIn(em,pw);fails(0)}catch(x){fails(1);throw x}}else if(mode==='up')await AD.signUp(em,pw);else{await AD.reset(em);er.style.color='#2FE39A';er.textContent='If that email has an account, a reset link is on its way.'}}
     catch(x){er.style.color='#FF5C7A';er.textContent=nice(x)}go.disabled=false}};
-const nice=x=>{const c=String(x&&x.code||x&&x.message||x);return /invalid-credential|wrong-password|user-not-found/.test(c)?'Email or password is not correct.':/email-already/.test(c)?'That email already has an account. Sign in instead.':/weak-password/.test(c)?'Choose a longer password (at least 8 characters).':/too-many/.test(c)?'Too many tries. Wait a few minutes.':/network/.test(c)?'No internet connection to the sign-in service.':'Could not complete that. '+c}
+const nice=x=>{const c=String(x&&x.code||x&&x.message||x);const lm=/^(?:Error: )?LOCKED:(\d+)/.exec(c);if(lm)return 'Too many wrong attempts. Try again in '+Math.ceil(+lm[1]/60)+' min.';return /invalid-credential|wrong-password|user-not-found/.test(c)?'Email or password is not correct.':/email-already/.test(c)?'That email already has an account. Sign in instead.':/weak-password/.test(c)?'Choose a longer password (at least 8 characters).':/too-many/.test(c)?'Too many tries. Wait a few minutes.':/network/.test(c)?'No internet connection to the sign-in service.':'Could not complete that. '+c}
 const lget=k=>{try{return localStorage.getItem(PFX+k)}catch(e){return null}};
 const lset=(k,v)=>{try{v==null?localStorage.removeItem(PFX+k):localStorage.setItem(PFX+k,v)}catch(e){}};
+
+/* sign-in protection: 5 wrong passwords lock this browser's sign-in for 5 minutes (Firebase also rate-limits on its side) */
+const fails=n=>{try{const o=JSON.parse(lget('login_fail')||'{}');if(!n){lset('login_fail',null);return}o.n=(o.n||0)+1;o.t=Date.now();if(o.n>=5){o.until=Date.now()+300000;o.n=0}lset('login_fail',JSON.stringify(o));try{window.AUDIT&&AUDIT.log('login_failed','wrong password')}catch(e){}}catch(e){}};
+const lockLeft=()=>{try{const o=JSON.parse(lget('login_fail')||'{}');return o.until&&o.until>Date.now()?Math.round((o.until-Date.now())/1000):0}catch(e){return 0}};
 const collect=()=>{const o={};USER_KEYS.forEach(k=>{const v=lget(k);if(v!=null)o[k]=v});return o};
 const wipe=()=>USER_KEYS.forEach(k=>lset(k,null));
 async function push(){if(!AD||!ACCOUNTS.user||applying)return;try{await AD.save(ACCOUNTS.user.uid,{keys:collect(),updated:new Date().toISOString()})}catch(e){console.warn('accounts: save failed',e)}}
 const later=()=>{clearTimeout(pushT);pushT=setTimeout(push,1200)};
 if(window.store&&typeof store.set==='function'){const orig=store.set;store.set=function(k,v){const r=orig.apply(this,arguments);if(USER_KEYS.includes(k))later();return r}}
+const isAdmin=e=>!!CFG.adminEmail&&String(e||'').toLowerCase()===String(CFG.adminEmail).toLowerCase();
+function waiting(email){gate.innerHTML='<form><h2>Waiting for owner approval</h2><p>'+String(email).replace(/[<>&]/g,'')+' is registered. The owner must approve this account before anything opens. Ask the owner, then sign in again.</p><button type="button" id="acW">Sign out</button></form>';if(!gate.isConnected)document.body.appendChild(gate);gate.querySelector('#acW').onclick=()=>AD.signOut()}
 async function onUser(u){
+  if(u&&CFG.requireApproval&&!isAdmin(u.email)&&AD.getReg){let ok=false;try{const r=await AD.getReg(u.uid);if(!r){await AD.setReg(u.uid,{email:u.email,approved:false,created:new Date().toISOString()})}else ok=!!r.approved}catch(e){console.warn('accounts: approval check failed',e)}
+    if(!ok){ACCOUNTS.user=null;try{window.AUDIT&&AUDIT.log('login_waiting_approval',u.email)}catch(e){}waiting(u.email);return}}
+  if(u){ACCOUNTS.admin=isAdmin(u.email);try{window.AUDIT&&AUDIT.log('signed_in',u.email)}catch(e){}}
   if(!u){ACCOUNTS.user=null;wipe();bar(null);if(!gate.isConnected)document.body.appendChild(gate);mode='in';draw();return}
   ACCOUNTS.user={uid:u.uid,email:u.email};
   applying=true;
@@ -58,7 +67,15 @@ async function firebaseAdapter(){
   const app=A.initializeApp(CFG),auth=Au.getAuth(app),db=Fs.getFirestore(app);
   return{signIn:(e,p)=>Au.signInWithEmailAndPassword(auth,e,p),signUp:(e,p)=>Au.createUserWithEmailAndPassword(auth,e,p),reset:e=>Au.sendPasswordResetEmail(auth,e),signOut:()=>Au.signOut(auth),
     onChange:cb=>Au.onAuthStateChanged(auth,cb),load:async uid=>{const s=await Fs.getDoc(Fs.doc(db,'users',uid,'data','state'));return s.exists()?s.data():null},
-    save:(uid,data)=>Fs.setDoc(Fs.doc(db,'users',uid,'data','state'),data)}}
+    save:(uid,data)=>Fs.setDoc(Fs.doc(db,'users',uid,'data','state'),data),
+    getReg:async uid=>{const s=await Fs.getDoc(Fs.doc(db,'registrations',uid));return s.exists()?s.data():null},setReg:(uid,d)=>Fs.setDoc(Fs.doc(db,'registrations',uid),d),
+    listReg:async()=>(await Fs.getDocs(Fs.collection(db,'registrations'))).docs.map(d=>({uid:d.id,...d.data()})),approve:(uid,yes)=>Fs.updateDoc(Fs.doc(db,'registrations',uid),{approved:!!yes,decided:new Date().toISOString()})}}
+ACCOUNTS.signOut=async()=>{try{window.AUDIT&&AUDIT.log('signed_out',(ACCOUNTS.user||{}).email||'')}catch(e){};await push();if(AD)await AD.signOut()};
+ACCOUNTS.registrations=async()=>AD&&AD.listReg&&ACCOUNTS.admin?AD.listReg():[];
+ACCOUNTS.approve=async(uid,yes)=>{if(!ACCOUNTS.admin||!AD.approve)throw new Error('owner only');try{window.AUDIT&&AUDIT.log(yes===false?'user_blocked':'user_approved',uid)}catch(e){}return AD.approve(uid,yes!==false)};
+/* idle auto sign-out (minutes kept in this browser; 0 = never). Default 30. */
+let idleAt=Date.now();['click','keydown','mousemove','touchstart','scroll'].forEach(ev=>addEventListener(ev,()=>{idleAt=Date.now()},{passive:true}));
+setInterval(()=>{if(!ACCOUNTS.user)return;const m=+(lget('idle_min')==null?30:lget('idle_min'));if(m>0&&Date.now()-idleAt>m*60000){try{window.AUDIT&&AUDIT.log('idle_signout',m+' min')}catch(e){};ACCOUNTS.signOut()}},15000);
 document.body.appendChild(gate);gate.innerHTML='<form><h2>16VITAWS AI</h2><p>Loading sign-in…</p></form>';
 (async()=>{try{AD=window.__ACCOUNTS_ADAPTER||await firebaseAdapter()}catch(e){gate.innerHTML='<form><h2>Sign-in service unavailable</h2><p>The sign-in service could not be loaded ('+String(e.message||e).replace(/[<>&]/g,'')+'). Check your internet connection and reload. Nothing is shown until you can sign in.</p></form>';return}
   AD.onChange(onUser)})();
