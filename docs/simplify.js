@@ -25,7 +25,7 @@ if(typeof SECTIONS==='undefined')return;
 SECTIONS.push(['screener','Screener','🔎']);
 const GROUPS=[
  ['today','Home','🏠',['home','markets','news','flows']],
- ['charts','Charts','📈',['charts','candle','chartlab','terminal']],
+ ['charts','Charts','📈',['charts','desk','candle','chartlab','terminal']],
  ['screen','Screener','🔎',['screener','scanners','sectors','fnomaster']],
  ['trade','Trade','⚡',['intraday','paper','manual','algo','cmd','live','livectl']],
  ['opt','Options','⛓',['options','chain']],
@@ -36,7 +36,7 @@ const GROUPS=[
  ['sys','System','⚙️',['govern','data','engine','brokers','settings']]];
 // old screen -> the screen that replaced it (old links, bookmarks and "open chart" buttons keep working)
 const ALIAS={overview:'home',scanner:'screener',real:'livectl',diag:'data'};
-const NAMES={intraday:'Intraday 5-min (default)',charts:'Charts',chartlab:'Replay & Practice',candle:'Candle Analysis',terminal:'TradingView widgets',screener:'Screener',scanners:'Ready-made scans',sectors:'Sectors',fnomaster:'F&O stocks',paper:'Paper trading',manual:'My manual trades',algo:'Auto trader',intraday:'Intraday 5-min',cmd:'Command center',live:'Live desk',livectl:'Live trading (locked)',lab:'Strategy Lab',health:'Strategy health',brain:'Trading brain',global:'Global strategy',markets:'World markets',flows:'Big-money flows',perf:'Daily performance',data:'Data & health',engine:'Engine',govern:'Safety & Compliance'};
+const NAMES={desk:'My Desk (movable windows)',intraday:'Intraday 5-min (default)',charts:'Charts',chartlab:'Replay & Practice',candle:'Candle Analysis',terminal:'TradingView widgets',screener:'Screener',scanners:'Ready-made scans',sectors:'Sectors',fnomaster:'F&O stocks',paper:'Paper trading',manual:'My manual trades',algo:'Auto trader',intraday:'Intraday 5-min',cmd:'Command center',live:'Live desk',livectl:'Live trading (locked)',lab:'Strategy Lab',health:'Strategy health',brain:'Trading brain',global:'Global strategy',markets:'World markets',flows:'Big-money flows',perf:'Daily performance',data:'Data & health',engine:'Engine',govern:'Safety & Compliance'};
 const have=new Set(SECTIONS.map(s=>s[0]));
 SECTIONS.forEach(s=>{if(NAMES[s[0]])s[1]=NAMES[s[0]]});
 const placed=new Set();MODULES.length=0;
