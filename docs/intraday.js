@@ -75,7 +75,7 @@ R.intraday=async function(){
  const css='<style>.pos{color:#2a9d8f}.neg{color:#d62828}</style>';
  const paint=async()=>{const L=hubFresh()||await laptopState();if((location.hash||'').slice(1)!=='intraday'){clearInterval(R.intraday.t);return}
   if($('#ixChart')&&X.cd&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#ixChart'))return;
-  const keep=X.cd;el.innerHTML=css+'<h1>Intraday 5-min <span class="tag PAPER">PAPER</span></h1><p class="sub">Opening low-volume breakout on live exchange ticks. Paper only - no order can leave this page.</p>'+view(L)+bnLinkHtml(L)+bnHtml();X.cd=keep;if(keep)draw();
+  const keep=X.cd;el.innerHTML=css+'<h1>Intraday 5-min <span class="tag PAPER">PAPER</span> <span class="tag">DEFAULT STRATEGY</span></h1><p class="sub">This is the default intraday strategy: it trades paper money by itself on live exchange ticks and the other algorithm waits for it on the same stocks. No order can leave this page.</p>'+view(L)+bnLinkHtml(L)+bnHtml();X.cd=keep;if(keep)draw();
   $$('[data-chart]',el).forEach(b=>b.onclick=()=>loadCandles(b.dataset.chart))};
  await bnLoad();await paint();setInterval(()=>{if((location.hash||'').slice(1)==='intraday')bnLoad()},30000);clearInterval(R.intraday.t);R.intraday.t=setInterval(()=>{if(!X.timer)paint()},5000)};
 })();

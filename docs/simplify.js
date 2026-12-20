@@ -27,7 +27,7 @@ const GROUPS=[
  ['today','Home','🏠',['home','markets','news','flows']],
  ['charts','Charts','📈',['charts','candle','chartlab','terminal']],
  ['screen','Screener','🔎',['screener','scanners','sectors','fnomaster']],
- ['trade','Trade','⚡',['paper','manual','algo','intraday','cmd','live','livectl']],
+ ['trade','Trade','⚡',['intraday','paper','manual','algo','cmd','live','livectl']],
  ['opt','Options','⛓',['options','chain']],
  ['pf','Portfolio','📊',['portfolio','perf']],
  ['rsch','Research','🔬',['research','lab','health','brain','intel','owners','global','value']],
@@ -36,7 +36,7 @@ const GROUPS=[
  ['sys','System','⚙️',['govern','data','engine','brokers','settings']]];
 // old screen -> the screen that replaced it (old links, bookmarks and "open chart" buttons keep working)
 const ALIAS={overview:'home',scanner:'screener',real:'livectl',diag:'data'};
-const NAMES={charts:'Charts',chartlab:'Replay & Practice',candle:'Candle Analysis',terminal:'TradingView widgets',screener:'Screener',scanners:'Ready-made scans',sectors:'Sectors',fnomaster:'F&O stocks',paper:'Paper trading',manual:'My manual trades',algo:'Auto trader',intraday:'Intraday 5-min',cmd:'Command center',live:'Live desk',livectl:'Live trading (locked)',lab:'Strategy Lab',health:'Strategy health',brain:'Trading brain',global:'Global strategy',markets:'World markets',flows:'Big-money flows',perf:'Daily performance',data:'Data & health',engine:'Engine',govern:'Safety & Compliance'};
+const NAMES={intraday:'Intraday 5-min (default)',charts:'Charts',chartlab:'Replay & Practice',candle:'Candle Analysis',terminal:'TradingView widgets',screener:'Screener',scanners:'Ready-made scans',sectors:'Sectors',fnomaster:'F&O stocks',paper:'Paper trading',manual:'My manual trades',algo:'Auto trader',intraday:'Intraday 5-min',cmd:'Command center',live:'Live desk',livectl:'Live trading (locked)',lab:'Strategy Lab',health:'Strategy health',brain:'Trading brain',global:'Global strategy',markets:'World markets',flows:'Big-money flows',perf:'Daily performance',data:'Data & health',engine:'Engine',govern:'Safety & Compliance'};
 const have=new Set(SECTIONS.map(s=>s[0]));
 SECTIONS.forEach(s=>{if(NAMES[s[0]])s[1]=NAMES[s[0]]});
 const placed=new Set();MODULES.length=0;
@@ -85,4 +85,24 @@ R.screener=function(){const el=$('#s-screener'),D=data();
   $('#scCsv',el).onclick=()=>{const r=SC.last||[];const ks=['symbol','sector','price','chg','action','score','ai_p','rsi','vol_ratio','turnover_cr','fno','lot'];const t=[ks,...r.map(x=>ks.map(k=>x[k]))].map(l=>l.map(v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='screener.csv';a.click()};
   wireMk(el);draw()};
 function wireMk(el){$$('[data-mk]',el).forEach(b=>b.onclick=()=>{SC.mkt=b.dataset.mk;R.screener()})}
+})();
+
+// ---- the 5-minute low-volume breakout is the DEFAULT intraday strategy: say so on Home, with its live paper status
+(function(){
+ if(typeof SECTIONS==='undefined'||typeof R==='undefined')return;const prev=R.home;if(typeof prev!=='function')return;
+ R.home=async function(){
+  const r=await prev.apply(this,arguments);
+  try{
+   const el=$('#s-home');if(!el)return r;
+   const L=(typeof hubFresh==='function'&&hubFresh())||await laptopState();
+   const lv=L&&L.lowvol,st=(lv&&lv.stats)||{};
+   const body=!L?'Laptop runner not reachable - DATA UNAVAILABLE. Start VISION-LIVE.bat; the strategy trades paper money by itself once NSE is open.'
+    :!lv?'Runner is an older version - restart VISION-LIVE.bat.'
+    :`Paper auto-trading is ON. ${(lv.last_scan||{}).note||''} Trades today <b>${st.trades==null?'—':st.trades}</b> · net <b>${st.net==null?'—':st.net}</b> · open <b>${(lv.positions||[]).length}</b>. Rules: observe 09:15-09:30, lowest-volume candle is the reference, a closed candle beyond it with volume expansion in the market's direction = entry, stop at the other end, targets 1:2.`;
+   el.querySelectorAll('.lvBanner').forEach(x=>x.remove());
+   const d=document.createElement('div');d.className='card lvBanner';
+   d.innerHTML=`<h3>⏱️ Default intraday strategy: 5-minute low-volume breakout <span class="tag PAPER">PAPER</span></h3><p>${body}</p><p><a class="btn sm" href="#intraday" onclick="show('intraday');return false">Open Intraday 5-min</a></p>`;
+   el.insertBefore(d,el.children[1]||null);
+  }catch(e){}
+  return r};
 })();
