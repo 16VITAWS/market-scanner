@@ -1988,6 +1988,7 @@ class Trader:
         self.journal = journal or Journal()
         self.signals = {"buys": [], "sells": [], "regime": None, "data_status": None, "strategy": {}, "blocked": []}
         self.watching, self.rej, self.seen_sig = {}, {}, set()
+        self.defer = None                                              # set by the app: returns a reason when the 5-min low-volume strategy has priority on this symbol
         self.data_check = lambda sym: []           # App: live-data checks (feed LIVE, quote age, resync, clock) - [{name, ok, detail}]
         self.real_check = lambda: []               # App: broker connected + positions reconciled (REAL only)
         self.last_scan = None
@@ -2062,6 +2063,12 @@ class Trader:
             return wait(f"market is {state}")
         if sid in self.done():
             return W.update(status="DONE", why_not=[self.done()[sid]])
+        try:
+            why = self.defer(sym) if self.defer else None
+        except Exception:  # noqa
+            why = None
+        if why:
+            return wait(why)
         if not (dt.time(9, 20) <= now().time() <= dt.time(15, 0)):
             return wait("outside the entry window 09:20-15:00 IST")
         if self.signals.get("data_status") not in (None, "OK"):
@@ -3356,6 +3363,11 @@ LV_DEFAULTS = {"LV_RR": "2", "LV_VOL_MULT": "1.0", "LV_MAX_RISK_PCT": "1.5", "LV
                "LV_MAX_TRADES": "5", "LV_MAX_POS": "3", "LV_MKT_PCT": "0.15", "LV_SQUAREOFF": "15:15", "LV_SLIP_BPS": "5", "LV_MAX_CHASE_R": "0.25"}
 
 
+def lv_primary(cfg):
+    """The 5-minute low-volume breakout is the DEFAULT intraday strategy. INTRADAY_PRIMARY=OFF in settings turns the priority off."""
+    return str((cfg or {}).get("INTRADAY_PRIMARY") or "LOWVOL").upper() != "OFF"
+
+
 def lv_num(cfg, k):
     try:
         return float((cfg or {}).get(k) or LV_DEFAULTS[k])
@@ -3666,6 +3678,19 @@ class OpeningLowVol:
                 self.errors.append(f"{sym}: {e}"[:200])
         self.last_scan = {"at": t.strftime("%H:%M:%S"), "scanned": n, "market_dir": mdir, "nifty_chg": round(mchg, 3) if mchg is not None else None}
 
+    def priority_for(self, sym):
+        """Reason the other (daily-signal) algorithm must wait on this symbol, or None. Applies only while this strategy still has work to do on it."""
+        if not lv_primary(self.cfg):
+            return None
+        t = now()
+        if t.date().isoformat() != self.day or t.weekday() >= 5 or t.hour * 60 + t.minute >= lv_hm(self.cfg, "LV_SQUAREOFF"):
+            return None
+        if sym in self.acct["open"]:
+            return "5-minute low-volume breakout holds an open paper position here - it has priority for intraday trades"
+        if (self.sym.get(sym) or {}).get("state") in ("SETUP", "IN TRADE"):
+            return "5-minute low-volume breakout has a valid setup on this stock - it is the default intraday strategy and goes first"
+        return None
+
     # ---- numbers for the screens
     def stats(self):
         T = self.acct["closed"]
@@ -3696,7 +3721,7 @@ class OpeningLowVol:
         rows = []
         for sym, S in sorted(self.sym.items()):
             rows.append({"sym": sym, "state": S.get("state"), "reason": S.get("reason"), "ref": S.get("ref"), "rejected": S.get("rejected"), "setup": S.get("setup"), "candles": S.get("candles_seen")})
-        return {"strategy": "Opening low-volume 5-minute breakout", "mode": "PAPER", "day": self.day, "market_dir": getattr(self, "mdir", None), "nifty_chg": getattr(self, "mchg", None),
+        return {"strategy": "Opening low-volume 5-minute breakout", "mode": "PAPER", "default_intraday": lv_primary(self.cfg), "auto_paper": True, "day": self.day, "market_dir": getattr(self, "mdir", None), "nifty_chg": getattr(self, "mchg", None),
                 "last_scan": self.last_scan, "next_scan": "every 2 s while NSE is open (09:30-11:00 for new entries)", "symbols": rows[:120],
                 "positions": list(self.acct["open"].values()), "trades": self.acct["closed"][-60:], "stats": self.stats(), "errors": list(self.errors)[-5:],
                 "settings": {k: (self.cfg.get(k) or v) for k, v in LV_DEFAULTS.items()},
@@ -3836,6 +3861,7 @@ class App:
         self.delayed = None
         self.chain_tr = ChainTrader(cfg, self.book, self.notify, journal=self.journal)
         self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
+        self.trader.defer = self.lv.priority_for
         self.bn = BinanceLink()
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
