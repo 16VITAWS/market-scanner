@@ -1,9 +1,16 @@
 rules_version = '2';
-// Each signed-in user can read and write ONLY documents under users/<their own uid>/... Nothing else is readable or writable.
+// Each signed-in user can read and write ONLY documents under users/<their own uid>/...
+// Owner approval (optional): registrations/<uid> can be created by that user with approved=false and read by that user; only the owner's email can read all or change approved.
+// Replace the email below with the SAME owner email you put in firebase-config.js (adminEmail). Nothing else is readable or writable.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /registrations/{uid} {
+      allow create: if request.auth != null && request.auth.uid == uid && request.resource.data.approved == false;
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow read, update: if request.auth != null && request.auth.token.email == "ADMIN_EMAIL";
     }
     match /{document=**} {
       allow read, write: if false;
