@@ -1539,6 +1539,7 @@ function closeLive(i){const b=book();const h=b.holdings[i];if(!h)return;const px
 <script src="insight.js"></script>
 <script src="intraday.js"></script>
 <script src="chartlab.js"></script>
+<script src="layout.js"></script>
 <script>
 /* ===================== 14. ALERTS ===================== */
 function alerts(){return store.get('alerts',[])}
@@ -1670,7 +1671,7 @@ function hubSet(S,via){HUB.S=S;HUB.at=Date.now();HUB.via=via;HUB.fails=0;HUB.off
  hubOverlay(S);if(document.hidden)return;for(const f of HUB.subs)try{f(S)}catch(e){console.error(e)}}
 /* ---------- permanent real-time status bar (top of every page) ---------- */
 const DOT={ok:'🟢',warn:'🟡',bad:'🔴',off:'⚪'};
-function msTxt(ms){return ms==null?'N/A':ms<1000?Math.round(ms)+' ms':(ms/1000).toFixed(1)+' s'}
+function msTxt(ms){if(ms==null||isNaN(ms))return 'N/A';if(ms<1000)return '<1 s';const s=Math.round(ms/1000);if(s<60)return s+' s';const m=Math.floor(s/60);if(m<60)return m+' m '+(s%60)+' s';const h=Math.floor(m/60);return h<48?h+' h '+(m%60)+' m':Math.floor(h/24)+' d'}
 function liveAge(S){const d=S?.data;if(!d||d.age_ms==null)return null;return d.age_ms+(Date.now()-HUB.at)+(HUB.lag||0)}   // age NOW, not when it was sent
 function dataLevel(S){const d=S?.data;if(!d)return ['bad','NO DATA'];if(['LOST','UNAVAILABLE'].includes(d.status))return ['bad',d.label];if(d.status==='RESYNC')return ['warn',d.label];
  if(d.status==='MARKET CLOSED')return ['off','MARKET CLOSED'];const a=liveAge(S);if(a==null)return ['bad','STALE'];return a<=d.live_ms?['ok','LIVE']:a<=d.stale_ms?['warn','DELAYED']:['bad','STALE']}
