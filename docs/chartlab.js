@@ -42,7 +42,7 @@ window.CLAB={SMA,EMA,RSI,MACD,BOLL,VWAP,resample,bs,iv,payoff,breakevens,pressur
 if(typeof SECTIONS==='undefined')return; // unit tests load the maths only
 
 // ---------------------------------------------------------------- screen
-SECTIONS.push(['lab','Chart Lab','📈']);const um=MODULES.find(m=>m[0]==='univ');if(um)um[3].push('lab');
+SECTIONS.push(['chartlab','Chart Lab','📈']);const um=MODULES.find(m=>m[0]==='univ');if(um)um[3].push('chartlab');
 const f2=(x,d=2)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const S={tab:'chart',sym:'NIFTY',tf:'1d',src:'1d',cd:null,err:'',layout:1,upto:null,speed:1,timer:null,ind:{sma:true,ema:false,rsi:false,macd:false,boll:false,vwap:false,fib:true,press:false},tool:null,draw:[],alerts:[],fired:[],trades:[],pos:null,pend:null,hist:0};
 const TFS=[['1m','1m'],['5m','5m'],['15m','15m'],['1h','1h'],['1d','Daily'],['1w','Weekly'],['1mo','Monthly']];
@@ -89,7 +89,7 @@ function tradeBar(cd){if(!cd)return '';const n=view(),px=cd.c[n-1];return `<div 
  <div class="row"><b>Alert</b><select id="lbAk"><option value="cross_above">price crosses above</option><option value="cross_below">price crosses below</option><option value="rsi_above">RSI crosses above</option><option value="rsi_below">RSI crosses below</option></select><input id="lbAx" type="number" step="any" style="width:100px" placeholder="level"><button class="btn sm" id="lbAdd">Add alert</button>${S.alerts.map((a,i)=>`<span class="pill">${esc(a.sym)} ${a.kind.replace('_',' ')} ${a.x} <a href="#" data-del="${i}">✕</a></span>`).join('')}</div>
  ${S.fired.length?`<div class="hl-box">${S.fired.slice(-5).map(f=>'🔔 '+esc(f.msg)).join('<br>')}</div>`:''}`}
 let HOST=null;
-function paint(){const el=$('#s-lab');if(!el)return;HOST=el;
+function paint(){const el=$('#s-chartlab');if(!el)return;HOST=el;
  let body='';
  if(S.tab==='chart'||S.tab==='multi'){
   if(S.err)body+=`<div class="danger"><b>DATA UNAVAILABLE.</b> ${esc(S.err)}</div>`;
@@ -168,7 +168,7 @@ function wire(el){
  $$('[data-wd]',el).forEach(a=>a.onclick=e=>{e.preventDefault();WLset(WL().filter(x=>x!==a.dataset.wd));paint()});
  if(g('#jCsv'))g('#jCsv').onclick=()=>dl('practice-trades.csv',CLAB.csv([['symbol','side','qty','entry','exit','pnl'],...S.trades.map(t=>[t.sym,t.dir,t.qty,t.in,t.out,t.pnl])]),'text/csv');
  if(g('#jClr'))g('#jClr').onclick=()=>{S.trades=[];S.pos=null;paint()}}
-document.addEventListener('keydown',e=>{if((location.hash||'').slice(1)!=='lab'||/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||''))return;const k=e.key;
+document.addEventListener('keydown',e=>{if((location.hash||'').slice(1)!=='chartlab'||/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||''))return;const k=e.key;
  if(hotkeys[k.toLowerCase()]&&S.tab==='chart'){S.tf=hotkeys[k.toLowerCase()];load().then(paint)}else if(k===' '){e.preventDefault();const b=$('#lbPl');b&&b.click()}else if(k==='ArrowRight'){const b=$('#lbNx');b&&b.click()}else if(k==='ArrowLeft'){const b=$('#lbPv');b&&b.click()}});
-R.lab=async function(){if(!S.cd&&!S.err)await load();paint()};
+R.chartlab=async function(){if(!S.cd&&!S.err)await load();paint()};
 })();
