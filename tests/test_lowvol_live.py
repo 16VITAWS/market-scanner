@@ -181,3 +181,37 @@ def test_low_volume_strategy_is_default_and_has_priority(lv):
     o.cfg = {"INTRADAY_PRIMARY": "OFF"}
     assert o.priority_for("INFY") is None
     assert o.view()["default_intraday"] is False
+
+
+def test_streamed_contracts_and_futures_are_listed_for_charts(monkeypatch):
+    import io, zipfile
+    csv = ("Exchange,Token,LotSize,Symbol,TradingSymbol,Expiry,Instrument,OptionType,StrikePrice,TickSize\n"
+           "NFO,111,75,NIFTY,NIFTY29DEC26F,29-DEC-2026,FUTIDX,XX,0,0.05\n"
+           "NFO,222,75,NIFTY,NIFTY29DEC2625000CE,29-DEC-2026,OPTIDX,CE,25000,0.05\n"
+           "NFO,223,75,NIFTY,NIFTY29DEC2625000PE,29-DEC-2026,OPTIDX,PE,25000,0.05\n")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("NFO_symbols.txt", csv)
+
+    class R:
+        content = buf.getvalue()
+        def raise_for_status(self): pass
+
+    class H:
+        def get(self, *a, **k): return R()
+
+    out = V.nfo_index_options(H(), ["NIFTY"])
+    fut = V.nfo_index_options.futures["NIFTY"]
+    assert len(fut) == 1 and fut[0]["token"] == "111" and V.fut_sym("NIFTY", "2026-12-29") == "FUT NIFTY 2026-12-29"
+    assert list(out["NIFTY"].values())[0][25000.0]["CE"]["token"] == "222"      # options still parsed
+
+    class B:
+        def snapshot(self): return {"FUT NIFTY 2026-12-29": {"p": 25010.5}, "OPT NIFTY 2026-12-29 25000 CE": {"p": 101.25}}
+
+    class A: pass
+    a = A(); a.book = B(); a.futs = {"NFO|111": "FUT NIFTY 2026-12-29"}
+    a.chains = {"NIFTY": {"expiry": "2026-12-29", "atm": 25000.0, "rows": [{"strike": 25000.0}]}}
+    c = V.contracts_view(a)
+    assert c["futures"][0]["ltp"] == 25010.5
+    row = c["options"]["NIFTY"]["rows"][0]
+    assert row["ce_ltp"] == 101.25 and row["pe_ltp"] is None            # a price that has not arrived is None, never 0 or a guess
