@@ -163,3 +163,21 @@ def test_merge_prefers_exchange_history_and_aggregates_5m():
     c = V.lv_agg5(m)
     assert len(c) == 1 and c[0]["v"] == 6000 and c[0]["h"] == 103 and c[0]["l"] == 99 and not c[0]["vmiss"]
     assert V.lv_agg5([[ts(9, 15), 1, 1, 1, 1, None]])[0]["vmiss"] is True
+
+
+def test_low_volume_strategy_is_default_and_has_priority(lv):
+    o, b = lv
+    assert V.lv_primary({}) is True and V.lv_primary({"INTRADAY_PRIMARY": "off"}) is False
+    # a valid setup on a stock: the other algorithm must wait on it
+    o.sym["TCS"] = {"state": "SETUP"}
+    assert "default intraday strategy" in o.priority_for("TCS")
+    o.sym["TCS"] = {"state": "WATCHING"}
+    assert o.priority_for("TCS") is None           # watching only: the other algorithm is not blocked
+    assert o.priority_for("TCS") is None
+    # an open paper position here always has priority
+    o.acct["open"]["INFY"] = {"qty": 1}
+    assert "open paper position" in o.priority_for("INFY")
+    # switched off in settings -> no priority
+    o.cfg = {"INTRADAY_PRIMARY": "OFF"}
+    assert o.priority_for("INFY") is None
+    assert o.view()["default_intraday"] is False
