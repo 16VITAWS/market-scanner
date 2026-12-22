@@ -3090,6 +3090,17 @@ def portfolio_view(app):
     add("lowvol", "5-minute low-volume breakout (default intraday)", "Intraday stocks", float(app.lv.acct.get("start") or 0), lv_nets, op,
         "profit and loss added up over all saved days; each day starts from the same capital")
 
+    fs = getattr(app, "fs", None)
+    if fs is not None:
+        op = []
+        for sym, o in (fs.s.get("open") or {}).items():
+            l = ltp(sym, None)
+            sgn = 1 if o.get("dir") == "LONG" else -1
+            op.append({"sym": sym, "dir": o.get("dir"), "qty": o["left"], "entry": o["entry"], "ltp": l, "invested": round(o["entry"] * o["left"], 2),
+                       "unrealized": round(sgn * (l - o["entry"]) * o["left"], 2) if l else None})
+        add("fibswing", "Fibonacci swing (golden zone, with trap filter)", "Intraday stocks", float(fs.s.get("start") or 0), [c.get("net") for c in fs.s.get("closed") or []], op,
+            "tight stop, half off at the first target, one trade per swing")
+
     ch = app.chain_tr.s if getattr(app, "chain_tr", None) else {}
     op = []
     o = ch.get("open")
@@ -3129,7 +3140,7 @@ def reset_paper(app):
     arch = os.path.join(HOME, "archive", f"paper_reset_{stamp}")
     os.makedirs(arch, exist_ok=True)
     moved = []
-    names = [PAPER_FILE, OPT_FILE, os.path.join(HOME, "options_chain_paper.json"), os.path.join(HOME, "journal.jsonl")]
+    names = [PAPER_FILE, OPT_FILE, os.path.join(HOME, "options_chain_paper.json"), os.path.join(HOME, "journal.jsonl"), os.path.join(HOME, "fibswing.json")]
     try:
         names += [os.path.join(HOME, f) for f in os.listdir(HOME) if (f.startswith("lowvol_") or f.startswith("curve_")) and f.endswith(".json")]
     except OSError:
@@ -3151,6 +3162,11 @@ def reset_paper(app):
     app.chain_tr.save() if hasattr(app.chain_tr, "save") else None
     app.lv.reset_day(now().date().isoformat())
     app.lv.save()
+    if getattr(app, "fs", None) is not None:
+        capf = fs_num(app.cfg, "FS_CAPITAL")
+        app.fs.s = {"start": capf, "cash": capf, "open": {}, "closed": [], "used": {}, "curve": [], "trades_today": 0, "day": app.fs.day}
+        app.fs.sym = {}
+        app.fs.save()
     app.curve = []
     with app.journal.lock:
         app.journal.ev, app.journal.n = [], 0
@@ -3248,7 +3264,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app), "fibswing": app.fs.view(),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3312,7 +3328,7 @@ class QuietServer(ThreadingHTTPServer):
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
 PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/api/ping", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_PATHS = ("/api/state", "/api/ping", "/api/fib_backtest", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3383,6 +3399,14 @@ def make_handler(app):
                 b = (f"<html><body style='font:18px system-ui;background:#0B1220;color:#E8EEF8;padding:40px'><h2>{'Logged in to Shoonya' if ok else 'Login failed'}</h2>"
                      f"<p>{msg}</p><p><a style='color:#9FD0FF' href='/'>Back to VISION LIVE</a></p></body></html>").encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(b)
+            elif self.path.split("?")[0] == "/api/fib_backtest":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    out = fib_backtest_json(app, (qs.get("sym") or [""])[0].upper(), int((qs.get("tf") or [app.fs.cfg.get("FS_TF") or "15"])[0]))
+                except Exception as e:  # noqa
+                    out = {"ok": False, "reason": "backtest failed: " + scrub(e, app.cfg)}
+                b = json.dumps(out, default=str).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
             elif self.path.split("?")[0] == "/api/ping":                 # tiny and instant: lets the portal tell "runner closed" from "slow network"
                 b = json.dumps({"ok": True, "t": time.time(), "feed": (app.feed.health() if app.feed else {"state": "NOT STARTED"})}, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
@@ -4016,6 +4040,619 @@ class BinanceLink:
 
 
 # ------------------------------------------------------------------ app
+# ------------------------------------------------------------------ Fibonacci swing strategy (PAPER only, NSE stocks, intraday candles)
+# Pure functions first (every rule is unit-tested), then the paper account that runs them on the live Shoonya candles.
+# Rules follow the 16VITAWS Fibonacci master spec: confirmed (non-repainting) 10/10 pivots, swing >= 1.5 ATR, EMA200 trend, ADX >= 22,
+# golden zone 0.50-0.618 touched within 5 completed candles, strong confirmation candle, RSI band, volume > SMA20, one entry per swing,
+# SL = 0.786 -/+ 0.5 ATR, TP1 = fib 0 (half off, stop to entry), TP2 = fib -0.272.  Added: a TRAP filter (false breakouts / exhaustion wicks that
+# stop-hunt retail traders), a hard cap on the stop distance, and risk that shrinks by itself after losses.
+FS_DEFAULTS = {"FS_SYMBOLS": "RELIANCE,HDFCBANK,ICICIBANK,INFY,TCS,SBIN,AXISBANK,ITC,LT,BHARTIARTL", "FS_TF": "15", "FS_CAPITAL": "100000",
+               "FS_RISK_PCT": "0.5", "FS_PIVOT": "10", "FS_ATR": "14", "FS_MIN_SWING_ATR": "1.5", "FS_EMA": "200", "FS_ADX": "14", "FS_MIN_ADX": "22",
+               "FS_RSI": "14", "FS_LOOKBACK": "5", "FS_MAX_TRADES": "3", "FS_MAX_POS": "2", "FS_MAX_DAILY_LOSS_PCT": "1.5", "FS_MAX_STOP_PCT": "1.2",
+               "FS_MIN_RR": "1.0", "FS_SLIP_BPS": "5", "FS_ENTRY_FROM": "09:30", "FS_ENTRY_TO": "14:45", "FS_SQUAREOFF": "15:15", "FS_HIST_DAYS": "16",
+               "FS_TRAP": "ON", "FS_ENABLED": "ON"}
+
+
+def fs_num(cfg, k):
+    try:
+        return float((cfg or {}).get(k) or FS_DEFAULTS[k])
+    except ValueError:
+        return float(FS_DEFAULTS[k])
+
+
+def fs_hm(cfg, k):
+    h, m = str((cfg or {}).get(k) or FS_DEFAULTS[k]).split(":")
+    return int(h) * 60 + int(m)
+
+
+def fs_ema(vals, n):
+    out, k, e = [], 2.0 / (n + 1), None
+    for v in vals:
+        e = v if e is None else e + k * (v - e)
+        out.append(e)
+    return out
+
+
+def fs_atr(bars, n=14):
+    """Wilder ATR. None until n true ranges exist."""
+    out, prev_c, a, trs = [], None, None, []
+    for b in bars:
+        tr = b["h"] - b["l"] if prev_c is None else max(b["h"] - b["l"], abs(b["h"] - prev_c), abs(b["l"] - prev_c))
+        prev_c = b["c"]
+        if a is None:
+            trs.append(tr)
+            if len(trs) == n:
+                a = sum(trs) / n
+        else:
+            a = (a * (n - 1) + tr) / n
+        out.append(a)
+    return out
+
+
+def fs_rsi(closes, n=14):
+    out, ag, al = [None] * len(closes), None, None
+    gains, losses = [], []
+    for i in range(1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        g, l = max(d, 0.0), max(-d, 0.0)
+        if ag is None:
+            gains.append(g); losses.append(l)
+            if len(gains) == n:
+                ag, al = sum(gains) / n, sum(losses) / n
+        else:
+            ag, al = (ag * (n - 1) + g) / n, (al * (n - 1) + l) / n
+        if ag is not None:
+            out[i] = 100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al)
+    return out
+
+
+def fs_adx(bars, n=14):
+    """Wilder ADX. None until 2n bars exist."""
+    L = len(bars)
+    out = [None] * L
+    if L < 2 * n:
+        return out
+    tr, pdm, mdm = [], [], []
+    for i in range(1, L):
+        up, dn = bars[i]["h"] - bars[i - 1]["h"], bars[i - 1]["l"] - bars[i]["l"]
+        pdm.append(up if up > dn and up > 0 else 0.0)
+        mdm.append(dn if dn > up and dn > 0 else 0.0)
+        c = bars[i - 1]["c"]
+        tr.append(max(bars[i]["h"] - bars[i]["l"], abs(bars[i]["h"] - c), abs(bars[i]["l"] - c)))
+    st, sp, sm = sum(tr[:n]), sum(pdm[:n]), sum(mdm[:n])
+    dxs = []
+    for j in range(n - 1, len(tr)):
+        if j > n - 1:
+            st, sp, sm = st - st / n + tr[j], sp - sp / n + pdm[j], sm - sm / n + mdm[j]
+        pdi, mdi = (100 * sp / st if st else 0.0), (100 * sm / st if st else 0.0)
+        dxs.append((j + 1, 100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) else 0.0))
+    a = sum(d for _, d in dxs[:n]) / n if len(dxs) >= n else None
+    if a is None:
+        return out
+    out[dxs[n - 1][0]] = a
+    for k in range(n, len(dxs)):
+        a = (a * (n - 1) + dxs[k][1]) / n
+        out[dxs[k][0]] = a
+    return out
+
+
+def fs_pivots(bars, left=10, right=10):
+    """Swing highs/lows. A pivot at bar i is only KNOWN once bar i+right has closed (conf = i+right): nothing here looks at a bar that does not exist yet,
+    so the pivots found on bars[:k+1] are exactly the pivots of the full list whose conf <= k (no repainting)."""
+    out = []
+    for i in range(left, len(bars) - right):
+        h, l = bars[i]["h"], bars[i]["l"]
+        if all(h > bars[j]["h"] for j in range(i - left, i)) and all(h > bars[j]["h"] for j in range(i + 1, i + right + 1)):
+            out.append({"i": i, "p": h, "t": "H", "conf": i + right, "ts": bars[i]["t"]})
+        if all(l < bars[j]["l"] for j in range(i - left, i)) and all(l < bars[j]["l"] for j in range(i + 1, i + right + 1)):
+            out.append({"i": i, "p": l, "t": "L", "conf": i + right, "ts": bars[i]["t"]})
+    return sorted(out, key=lambda x: (x["i"], x["t"]))
+
+
+def fs_levels(p1, p2):
+    """Fibonacci levels for the swing p1 -> p2 (p2 is the later, confirmed pivot). Level 0.000 is the swing END, 1.000 the swing START."""
+    up = p2["t"] == "H"
+    hi, lo = (p2["p"], p1["p"]) if up else (p1["p"], p2["p"])
+    rg = hi - lo
+    at = (lambda r: hi - r * rg) if up else (lambda r: lo + r * rg)
+    return {"dir": "LONG" if up else "SHORT", "hi": hi, "lo": lo, "range": rg, "l0": at(0.0), "l50": at(0.5), "l618": at(0.618), "l786": at(0.786), "l1": at(1.0),
+            "ext": at(-0.272), "zone": (min(at(0.5), at(0.618)), max(at(0.5), at(0.618)))}
+
+
+def fs_trap(bars, t, side, vol_sma=None):
+    """Retail-trap check on completed candles only. Returns {"blocked": bool, "reasons": [...], "tags": [...]}.
+    BULL/BEAR TRAP: price broke the prior 20-bar high/low in the last 6 bars and then closed back inside within 3 bars (the breakout trapped breakout buyers/sellers).
+    EXHAUSTION WICK: one of the last 2 candles has a rejection wick >= 60% of its range on >= 2x average volume (big players distributing into the move).
+    SWEEP-RECLAIM (a plus, never a block): a wick took out a recent extreme and the candle closed back - the stop-hunt is done, the move is often genuine."""
+    reasons, tags = [], []
+    long_ = side == "LONG"
+    for k in range(max(21, t - 5), t + 1):
+        prior = bars[k - 20:k]
+        if len(prior) < 20:
+            continue
+        ref = max(b["h"] for b in prior) if long_ else min(b["l"] for b in prior)
+        broke = bars[k]["h"] > ref if long_ else bars[k]["l"] < ref
+        if broke:
+            nxt = bars[k + 1:min(k + 4, t + 1)]
+            if any((b["c"] < ref) if long_ else (b["c"] > ref) for b in nxt):
+                reasons.append(f"{'bull' if long_ else 'bear'} trap: the break of {ref:.2f} failed and price closed back inside")
+                break
+    avg_v = vol_sma
+    if avg_v:
+        for k in (t - 1, t):
+            b = bars[k]
+            rg = b["h"] - b["l"]
+            if rg <= 0:
+                continue
+            wick = (b["h"] - max(b["o"], b["c"])) if long_ else (min(b["o"], b["c"]) - b["l"])
+            if wick / rg >= 0.6 and b["v"] >= 2 * avg_v:
+                reasons.append(f"exhaustion wick on heavy volume ({b['v'] / avg_v:.1f}x average): the other side rejected this price")
+                break
+    lows = [b["l"] for b in bars[max(0, t - 25):t - 4]]
+    highs = [b["h"] for b in bars[max(0, t - 25):t - 4]]
+    if lows and highs:
+        for b in bars[t - 4:t + 1]:
+            if long_ and b["l"] < min(lows) and b["c"] > min(lows):
+                tags.append("stop-hunt below the recent low was reclaimed"); break
+            if (not long_) and b["h"] > max(highs) and b["c"] < max(highs):
+                tags.append("stop-hunt above the recent high was rejected"); break
+    return {"blocked": bool(reasons), "reasons": reasons, "tags": tags}
+
+
+def fs_eval(bars, P, used=None, sym="", tf=15, ind=None, piv_all=None):
+    """Decide on the LAST completed candle only (index t = len(bars)-1). Returns a dict that always says why:
+    state NO DATA / NO SWING / WAITING / REJECTED / SIGNAL, reason, the swing, the levels and every indicator value."""
+    used = used if used is not None else {}
+    t = len(bars) - 1
+    need = int(P["ema"]) + 5
+    if t + 1 < need:
+        return {"state": "NO DATA", "reason": f"needs {need} completed candles for EMA{int(P['ema'])}, has {t + 1}"}
+    cl = [b["c"] for b in bars]
+    ema = ind["ema"] if ind else fs_ema(cl, int(P["ema"]))
+    atr = ind["atr"] if ind else fs_atr(bars, int(P["atr"]))
+    adx = ind["adx"] if ind else fs_adx(bars, int(P["adx"]))
+    rsi = ind["rsi"] if ind else fs_rsi(cl, int(P["rsi"]))
+    vols = [b["v"] for b in bars]
+    vsma = sum(vols[t - 19:t + 1]) / 20.0
+    A, X, Rv, E = atr[t], adx[t], rsi[t], ema[t]
+    snap = {"close": round(cl[t], 2), "ema": round(E, 2), "atr": round(A, 2) if A else None, "adx": round(X, 1) if X is not None else None,
+            "rsi": round(Rv, 1) if Rv is not None else None, "vol_ratio": round(vols[t] / vsma, 2) if vsma else None, "bar_t": bars[t]["t"]}
+    if None in (A, X, Rv):
+        return {"state": "NO DATA", "reason": "indicators are still warming up", **snap}
+    piv = [p for p in piv_all if p["conf"] <= t] if piv_all is not None else fs_pivots(bars[:t + 1], int(P["left"]), int(P["right"]))
+    if len(piv) < 2:
+        return {"state": "NO SWING", "reason": "no confirmed swing yet (pivots need 10 candles on each side)", **snap}
+    p2 = piv[-1]
+    p1 = next((p for p in reversed(piv[:-1]) if p["t"] != p2["t"]), None)
+    if not p1:
+        return {"state": "NO SWING", "reason": "only one kind of pivot confirmed so far", **snap}
+    lv = fs_levels(p1, p2)
+    side = lv["dir"]
+    sid = f"{sym}|{tf}m|{p1['ts']}|{p2['ts']}|{side}"
+    snap.update(side=side, swing_id=sid, levels={k: round(v, 2) if isinstance(v, float) else v for k, v in lv.items() if k != "zone"}, zone=[round(lv["zone"][0], 2), round(lv["zone"][1], 2)])
+    if lv["range"] < P["min_swing_atr"] * A:
+        return {"state": "REJECTED", "reason": f"swing {lv['range']:.2f} is smaller than {P['min_swing_atr']} x ATR ({P['min_swing_atr'] * A:.2f})", **snap}
+    if sid in used:
+        return {"state": "REJECTED", "reason": "this swing already produced its one allowed entry", **snap}
+    long_ = side == "LONG"
+    after = bars[p2["i"] + 1:t + 1]
+    if long_ and any(b["h"] > lv["l0"] for b in after) or (not long_) and any(b["l"] < lv["l0"] for b in after):
+        return {"state": "REJECTED", "reason": "price has already gone past the swing end (level 0.000): the first target is used up", **snap}
+    if any((b["c"] < lv["l786"]) if long_ else (b["c"] > lv["l786"]) for b in after):
+        return {"state": "REJECTED", "reason": "a candle closed beyond the 0.786 level: the pullback invalidated the swing", **snap}
+    z0, z1 = lv["zone"]
+    k0 = max(p2["i"] + 1, t - int(P["lookback"]) + 1)
+    touched = any(b["l"] <= z1 and b["h"] >= z0 for b in bars[k0:t + 1])
+    if not touched:
+        return {"state": "WAITING", "reason": f"price has not pulled back into the golden zone {z0:.2f}-{z1:.2f} in the last {int(P['lookback'])} candles", **snap}
+    b = bars[t]
+    rng = b["h"] - b["l"]
+    body_ok = rng > 0 and abs(b["c"] - b["o"]) > 0.5 * rng
+    if long_:
+        conf = b["c"] > b["o"] and body_ok and b["c"] > lv["l50"]
+        rsi_ok, trend = 45 <= Rv <= 68, cl[t] > E and E > ema[t - 5]
+    else:
+        conf = b["c"] < b["o"] and body_ok and b["c"] < lv["l50"]
+        rsi_ok, trend = 32 <= Rv <= 55, cl[t] < E and E < ema[t - 5]
+    why = []
+    if not conf:
+        why.append("no strong confirmation candle (colour, body over 50% of range, close beyond the 0.50 level)")
+    if not rsi_ok:
+        why.append(f"RSI {Rv:.0f} outside the allowed band")
+    if not vols[t] > vsma:
+        why.append("volume is not above its 20-candle average")
+    if not trend:
+        why.append("EMA200 trend does not agree")
+    if X < P["min_adx"]:
+        why.append(f"ADX {X:.0f} is below {P['min_adx']:.0f} (no trend strength)")
+    if why:
+        return {"state": "WAITING", "reason": "; ".join(why), **snap}
+    sl = lv["l786"] - 0.5 * A if long_ else lv["l786"] + 0.5 * A
+    entry = b["c"]
+    risk = abs(entry - sl)
+    tp1, tp2 = lv["l0"], lv["ext"]
+    if risk <= 0 or (long_ and sl >= entry) or ((not long_) and sl <= entry):
+        return {"state": "REJECTED", "reason": "stop is not on the safe side of the entry", **snap}
+    if risk / entry * 100 > P["max_stop_pct"]:
+        return {"state": "REJECTED", "reason": f"stop would be {risk / entry * 100:.2f}% away - wider than the {P['max_stop_pct']}% cap (small stops protect the account)", **snap}
+    rr1 = abs(tp1 - entry) / risk
+    if rr1 < P["min_rr"]:
+        return {"state": "REJECTED", "reason": f"reward to the first target is only {rr1:.2f}x the risk (needs {P['min_rr']}x)", **snap}
+    trap = fs_trap(bars, t, side, vsma) if P.get("trap", True) else {"blocked": False, "reasons": [], "tags": []}
+    snap["trap"] = trap
+    if trap["blocked"]:
+        return {"state": "REJECTED", "reason": "TRAP WARNING - " + "; ".join(trap["reasons"]), **snap}
+    score = 50 + min(15, (X - P["min_adx"]) * 1.5) + min(15, ((vols[t] / vsma) - 1) * 15) + min(10, (rr1 - 1) * 10) + (10 if trap["tags"] else 0)
+    return {"state": "SIGNAL", "reason": "all conditions met on the closed candle", "side": side, "entry": round(entry, 2), "sl": round(sl, 2), "tp1": round(tp1, 2),
+            "tp2": round(tp2, 2), "risk": round(risk, 2), "rr1": round(rr1, 2), "rr2": round(abs(tp2 - entry) / risk, 2), "score": round(max(0, min(100, score))),
+            "swing_id": sid, "tags": trap["tags"], **{k: v for k, v in snap.items() if k not in ("side", "swing_id")}, "levels": snap["levels"], "zone": snap["zone"]}
+
+
+def fs_params(cfg):
+    n = lambda k: fs_num(cfg, k)
+    return {"left": int(n("FS_PIVOT")), "right": int(n("FS_PIVOT")), "atr": int(n("FS_ATR")), "min_swing_atr": n("FS_MIN_SWING_ATR"), "ema": int(n("FS_EMA")),
+            "adx": int(n("FS_ADX")), "min_adx": n("FS_MIN_ADX"), "rsi": int(n("FS_RSI")), "lookback": int(n("FS_LOOKBACK")), "max_stop_pct": n("FS_MAX_STOP_PCT"),
+            "min_rr": n("FS_MIN_RR"), "trap": str((cfg or {}).get("FS_TRAP") or FS_DEFAULTS["FS_TRAP"]).upper() != "OFF"}
+
+
+def fs_session_open(ts):
+    return (int(ts) + 19800) // 86400 * 86400 - 19800 + 33300          # 09:15 IST of that day, as epoch seconds
+
+
+def fs_agg(bars1m, tf, now_ts):
+    """1-minute bars [ts, o, h, l, c, v] -> COMPLETED tf-minute candles aligned to 09:15 IST of each session. A candle still forming is never returned."""
+    tfs, out = int(tf) * 60, {}
+    for ts, o, h, l, c, v in sorted(bars1m):
+        d0 = fs_session_open(ts)
+        if ts < d0 or ts >= d0 + 375 * 60:
+            continue
+        k = d0 + (int(ts - d0) // tfs) * tfs
+        x = out.get(k)
+        if x is None:
+            out[k] = {"t": k, "o": o, "h": h, "l": l, "c": c, "v": v or 0}
+        else:
+            x["h"], x["l"], x["c"] = max(x["h"], h), min(x["l"], l), c
+            x["v"] += v or 0
+    res = []
+    for k in sorted(out):
+        d0 = fs_session_open(k)
+        if k + tfs <= now_ts or now_ts >= d0 + 375 * 60:
+            res.append(out[k])
+    return res
+
+
+def fs_size(equity, risk_pct, risk_per_share, price, cash_cap, mult=1.0):
+    """Quantity so that (entry - stop) x qty never exceeds the allowed risk, and never more than the cash that exists. 0 means 'do not trade'."""
+    if risk_per_share <= 0 or price <= 0:
+        return 0
+    q = int((equity * risk_pct / 100.0 * mult) // risk_per_share)
+    return max(0, min(q, int(cash_cap // price)))
+
+
+def fs_adapt(closed):
+    """Risk shrinks by itself after losses (consecutive-loss ladder 100/75/50/25 %) and new entries pause while the last 12 trades have a profit factor below 0.8."""
+    n = 0
+    for t in reversed(closed):
+        if t["net"] <= 0:
+            n += 1
+        else:
+            break
+    mult = max(0.25, 1.0 - 0.25 * n)
+    last = closed[-12:]
+    gp, gl = sum(t["net"] for t in last if t["net"] > 0), -sum(t["net"] for t in last if t["net"] < 0)
+    paused = len(last) >= 12 and gl > 0 and gp / gl < 0.8
+    return mult, n, paused
+
+
+def fs_backtest(bars, P, cost_fn=None, slip_bps=5.0, capital=100000.0, risk_pct=0.5, sym="X", tf=15, max_stop_pct=None):
+    """Bar-by-bar replay on a candle list. At each bar the decision uses ONLY bars up to and including it; the entry fills at the NEXT bar's open (+ slippage);
+    stop is checked before targets inside a bar (worst case); TP1 books half and moves the stop to entry; all positions close at the last candle of the session.
+    Returns {"trades": [...], "stats": {...}}."""
+    cost_fn = cost_fn or (lambda side, px, q: 0.0)
+    slip = slip_bps / 10000.0
+    used, trades, pos, eq = {}, [], None, capital
+    cl = [b["c"] for b in bars]
+    ind = {"ema": fs_ema(cl, P["ema"]), "atr": fs_atr(bars, P["atr"]), "adx": fs_adx(bars, P["adx"]), "rsi": fs_rsi(cl, P["rsi"])}
+    pend = None
+    piv_all = fs_pivots(bars, P["left"], P["right"])           # a pivot is only used once its conf index has passed (identical to recomputing on bars[:t+1])
+
+    def close(part_qty, px, why, bar):
+        nonlocal eq
+        long_ = pos["dir"] == "LONG"
+        exit_px = px * (1 - slip if long_ else 1 + slip)
+        gross = (exit_px - pos["entry"]) * part_qty * (1 if long_ else -1)
+        fee = cost_fn("SELL" if long_ else "BUY", exit_px, part_qty) + pos["fee"] * part_qty / pos["qty"]
+        net = gross - fee
+        eq += net
+        trades.append({"sym": sym, "dir": pos["dir"], "qty": part_qty, "entry": round(pos["entry"], 2), "exit": round(exit_px, 2), "exit_reason": why,
+                       "gross": round(gross, 2), "charges": round(fee, 2), "net": round(net, 2), "closed_t": bar["t"], "opened_t": pos["t"], "swing_id": pos["sid"]})
+        pos["left"] -= part_qty
+
+    for t in range(len(bars)):
+        b = bars[t]
+        d0 = fs_session_open(b["t"])
+        last_of_day = t + 1 >= len(bars) or fs_session_open(bars[t + 1]["t"]) != d0
+        if pend and not pos:
+            long_ = pend["side"] == "LONG"
+            px = b["o"] * (1 + slip if long_ else 1 - slip)
+            q = fs_size(eq, risk_pct, abs(px - pend["sl"]), px, eq * 0.95, pend.get("mult", 1.0)) if (long_ and px > pend["sl"]) or ((not long_) and px < pend["sl"]) else 0
+            if q >= 1:
+                pos = {"dir": pend["side"], "entry": px, "qty": q, "left": q, "sl": pend["sl"], "tp1": pend["tp1"], "tp2": pend["tp2"], "tp1_done": False, "t": b["t"],
+                       "sid": pend["swing_id"], "fee": cost_fn("BUY" if long_ else "SELL", px, q)}
+                used[pend["swing_id"]] = b["t"]
+            pend = None
+        if pos:
+            long_ = pos["dir"] == "LONG"
+            hit_sl = b["l"] <= pos["sl"] if long_ else b["h"] >= pos["sl"]
+            if hit_sl:
+                close(pos["left"], pos["sl"], "BREAKEVEN STOP" if pos["tp1_done"] else "STOP", b)
+            else:
+                if not pos["tp1_done"] and ((b["h"] >= pos["tp1"]) if long_ else (b["l"] <= pos["tp1"])):
+                    half = pos["qty"] // 2
+                    if half >= 1:
+                        close(half, pos["tp1"], "TP1", b)
+                    pos["tp1_done"], pos["sl"] = True, pos["entry"]
+                if pos["tp1_done"] and pos["left"] > 0 and ((b["h"] >= pos["tp2"]) if long_ else (b["l"] <= pos["tp2"])):
+                    close(pos["left"], pos["tp2"], "TP2", b)
+            if pos["left"] > 0 and last_of_day:
+                close(pos["left"], b["c"], "SQUARE-OFF", b)
+            if pos["left"] <= 0:
+                pos = None
+        if not pos and not pend and t + 1 >= P["ema"] + 5 and not last_of_day:
+            sig = fs_eval(bars[:t + 1], P, used, sym, tf, ind={k: v[:t + 1] for k, v in ind.items()}, piv_all=piv_all)
+            if sig["state"] == "SIGNAL":
+                pend = sig
+    nets = [x["net"] for x in trades]
+    gp, gl = sum(n for n in nets if n > 0), -sum(n for n in nets if n < 0)
+    pk, dd, run = capital, 0.0, capital
+    for n in nets:
+        run += n
+        pk = max(pk, run)
+        dd = max(dd, pk - run)
+    return {"trades": trades, "stats": {"trades": len(nets), "wins": sum(1 for n in nets if n > 0), "losses": sum(1 for n in nets if n <= 0),
+            "net": round(sum(nets), 2), "gross_profit": round(gp, 2), "gross_loss": round(-gl, 2), "profit_factor": round(gp / gl, 2) if gl else None,
+            "win_rate": round(100 * sum(1 for n in nets if n > 0) / len(nets), 1) if nets else None, "max_drawdown": round(dd, 2),
+            "avg_win": round(gp / max(1, sum(1 for n in nets if n > 0)), 2) if nets else None, "avg_loss": round(-gl / max(1, sum(1 for n in nets if n <= 0)), 2) if nets else None}}
+
+
+class FibSwing:
+    """PAPER account that runs fs_eval on the live candles of a short list of liquid NSE stocks. It has no connection to any broker order function."""
+
+    def __init__(self, cfg, book, charges, broker, app=None, path=None):
+        self.cfg, self.book, self.charges, self.broker, self.app = cfg, book, charges, broker, app
+        self.path = path or os.path.join(HOME, "fibswing.json")
+        self.hist, self.hist_at, self.sym, self.errors, self.last_scan = {}, {}, {}, collections.deque(maxlen=20), None
+        self.day = now().date().isoformat()
+        cap = fs_num(cfg, "FS_CAPITAL")
+        self.s = {"start": cap, "cash": cap, "open": {}, "closed": [], "used": {}, "curve": [], "trades_today": 0, "day": self.day}
+        try:
+            self.s.update(json.load(open(self.path)))
+        except Exception:  # noqa
+            pass
+        self.s.setdefault("used", {})
+        if self.s.get("day") != self.day:
+            self.s["day"], self.s["trades_today"] = self.day, 0
+
+    def save(self):
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            tmp = self.path + ".tmp"
+            json.dump(self.s, open(tmp, "w"), default=str)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def symbols(self):
+        return [x.strip().upper() for x in str((self.cfg or {}).get("FS_SYMBOLS") or FS_DEFAULTS["FS_SYMBOLS"]).split(",") if x.strip()]
+
+    def cost(self, side, px, qty):
+        try:
+            t = side_costs(self.charges, self.broker, "EQ_INTRADAY", side, px, qty).get("total")
+        except Exception:  # noqa
+            t = None
+        return round(float(t), 2) if t is not None else round(px * qty * float(cfgv(self.cfg, "PAPER_COST_PCT")) / 100.0, 2)
+
+    def refresh_history(self):
+        """Real exchange 1-minute history (Shoonya TPSeries) for the last FS_HIST_DAYS days - needed so EMA200 has enough candles. Rate-limited, best effort."""
+        app = self.app
+        if not app or not getattr(app, "feed", None) or not hasattr(app.feed, "tpseries") or not app.sh_auth or not app.sh_auth.session:
+            return 0
+        n, days = 0, int(fs_num(self.cfg, "FS_HIST_DAYS"))
+        for s in self.symbols():
+            if time.time() - self.hist_at.get(s, 0) < 600 and s in self.hist:
+                continue
+            ins = instrument_of(app, s)
+            if not ins:
+                self.sym[s] = {"state": "NO DATA", "reason": "symbol is not subscribed on the live feed"}
+                continue
+            try:
+                self.hist[s] = app.feed.tpseries(ins[0], ins[1], time.time() - days * 86400, time.time())
+                n += 1
+            except Exception as e:  # noqa
+                self.errors.append(f"{s}: history not available ({scrub(e, self.cfg)})"[:200])
+            self.hist_at[s] = time.time()
+            time.sleep(1.1)
+        return n
+
+    def bars(self, sym):
+        live = self.book.candles(sym)
+        merged = lv_merge_minutes(self.hist.get(sym) or [], live)
+        return fs_agg(merged, int(fs_num(self.cfg, "FS_TF")), time.time())
+
+    def live_ok(self, sym):
+        q = self.book.get(sym)
+        return bool(q.get("recv")) and q.get("src") in LIVE_SRC and (time.time() - q["recv"]) <= float(cfgv(self.cfg, "ENTRY_MAX_AGE_MS")) / 1000.0
+
+    def equity(self):
+        e = self.s["cash"]
+        for k, o in self.s["open"].items():
+            px = self.book.get(k).get("p") or o["entry"]
+            e += px * o["left"] if o["dir"] == "LONG" else -px * o["left"]
+        return e
+
+    def _leg(self, sym, o, qty, px, why):
+        long_ = o["dir"] == "LONG"
+        slip = fs_num(self.cfg, "FS_SLIP_BPS") / 10000.0
+        px = px * (1 - slip if long_ else 1 + slip)
+        fee = self.cost("SELL" if long_ else "BUY", px, qty)
+        efee = o["entry_fee"] * qty / o["qty"]
+        gross = (px - o["entry"]) * qty * (1 if long_ else -1)
+        net = gross - fee - efee
+        self.s["cash"] += (px * qty if long_ else -px * qty) - fee
+        o["left"] -= qty
+        self.s["closed"].append({"sym": sym, "dir": o["dir"], "side": "CALL" if long_ else "PUT", "qty": qty, "entry": o["entry"], "exit": round(px, 2), "exit_reason": why,
+                                 "gross": round(gross, 2), "charges": round(fee + efee, 2), "net": round(net, 2), "opened": o["opened"],
+                                 "closed": now().isoformat(timespec="seconds"), "swing_id": o["swing_id"], "stop": o["sl"], "target": o["tp2"], "risk_amount": o["risk_amount"]})
+        self.s["curve"].append(round(self.s["start"] + sum(t["net"] for t in self.s["closed"]), 2))
+
+    def manage(self, sym, p, sq=False):
+        o = self.s["open"].get(sym)
+        if not o or not p:
+            return
+        long_ = o["dir"] == "LONG"
+        if (long_ and p <= o["sl"]) or ((not long_) and p >= o["sl"]):
+            self._leg(sym, o, o["left"], min(p, o["sl"]) if long_ else max(p, o["sl"]), "BREAKEVEN STOP" if o["tp1_done"] else "STOP")
+        elif not o["tp1_done"] and ((long_ and p >= o["tp1"]) or ((not long_) and p <= o["tp1"])):
+            half = o["qty"] // 2
+            if half >= 1:
+                self._leg(sym, o, half, o["tp1"], "TP1")
+            o["tp1_done"], o["sl"] = True, o["entry"]                      # the rest can no longer lose money (apart from charges)
+        elif o["tp1_done"] and ((long_ and p >= o["tp2"]) or ((not long_) and p <= o["tp2"])):
+            self._leg(sym, o, o["left"], o["tp2"], "TP2")
+        elif sq:
+            self._leg(sym, o, o["left"], p, "SQUARE-OFF")
+        if o["left"] <= 0:
+            del self.s["open"][sym]
+        self.save()
+
+    def enter(self, sym, sig):
+        long_ = sig["side"] == "LONG"
+        slip = fs_num(self.cfg, "FS_SLIP_BPS") / 10000.0
+        px = (self.book.get(sym).get("p") or sig["entry"]) * (1 + slip if long_ else 1 - slip)
+        sl = sig["sl"]
+        if (long_ and px <= sl) or ((not long_) and px >= sl):
+            return "price already through the stop"
+        if abs(px - sl) / px * 100 > fs_num(self.cfg, "FS_MAX_STOP_PCT"):
+            return "stop is now wider than the cap"
+        mult, nloss, paused = fs_adapt(self.s["closed"])
+        if paused:
+            return "auto-pause: the last 12 trades have a profit factor below 0.8"
+        q = fs_size(self.equity(), fs_num(self.cfg, "FS_RISK_PCT"), abs(px - sl), px, self.s["cash"] * 0.95 if long_ else self.equity() * 0.95, mult * (0.75 if sig["score"] < 60 else 1.0))
+        if q < 1:
+            return "position size is 0 at the allowed risk"
+        fee = self.cost("BUY" if long_ else "SELL", px, q)
+        self.s["cash"] += (-px * q if long_ else px * q) - fee
+        self.s["open"][sym] = {"sym": sym, "dir": sig["side"], "side": "CALL" if long_ else "PUT", "qty": q, "left": q, "entry": round(px, 2), "sl": sl, "tp1": sig["tp1"], "tp2": sig["tp2"],
+                               "tp1_done": False, "swing_id": sig["swing_id"], "entry_fee": fee, "risk_amount": round(abs(px - sl) * q, 2), "score": sig["score"],
+                               "opened": now().isoformat(timespec="seconds"), "risk_mult": round(mult, 2), "stop": sl, "target": sig["tp2"]}
+        self.s["used"][sig["swing_id"]] = now().isoformat(timespec="seconds")
+        self.s["trades_today"] += 1
+        self.save()
+        return None
+
+    def step(self, market="OPEN"):
+        t = now()
+        if t.date().isoformat() != self.day:
+            self.day = t.date().isoformat()
+            self.s["day"], self.s["trades_today"] = self.day, 0
+        ts = time.time()
+        if str((self.cfg or {}).get("FS_ENABLED") or "ON").upper() == "OFF":
+            self.last_scan = {"at": t.strftime("%H:%M:%S"), "note": "switched OFF in settings (FS_ENABLED=OFF)"}
+            return
+        if market != "OPEN" or t.weekday() >= 5:
+            self.last_scan = {"at": t.strftime("%H:%M:%S"), "note": f"market {market} - strategy idle"}
+            return
+        mins = t.hour * 60 + t.minute
+        sq = mins >= fs_hm(self.cfg, "FS_SQUAREOFF")
+        for sym in list(self.s["open"]):
+            q = self.book.get(sym)
+            if q.get("p") and q.get("src") in LIVE_SRC:
+                self.manage(sym, q["p"], sq)
+        if ts - getattr(self, "_last", 0) < 5:
+            return
+        self._last = ts
+        P = fs_params(self.cfg)
+        tf = int(fs_num(self.cfg, "FS_TF"))
+        today_pl = sum(x["net"] for x in self.s["closed"] if str(x["closed"])[:10] == self.day)
+        halted = today_pl <= -self.s["start"] * fs_num(self.cfg, "FS_MAX_DAILY_LOSS_PCT") / 100.0
+        n = 0
+        for sym in self.symbols():
+            try:
+                bars = self.bars(sym)
+                if not bars:
+                    self.sym[sym] = {"state": "NO DATA", "reason": "no candles yet (history not loaded or market data missing)"}
+                    continue
+                key = (sym, bars[-1]["t"])
+                if self.sym.get(sym, {}).get("_key") == key and self.sym[sym].get("state") != "SIGNAL":
+                    continue                                            # nothing new: the decision only changes when a candle closes
+                sig = fs_eval(bars, P, self.s["used"], sym, tf)
+                sig["_key"] = key
+                self.sym[sym] = sig
+                n += 1
+                if sig["state"] != "SIGNAL" or sym in self.s["open"]:
+                    continue
+                why = None
+                if halted:
+                    why = "daily loss limit reached - no new trades today"
+                elif self.s["trades_today"] >= fs_num(self.cfg, "FS_MAX_TRADES"):
+                    why = "max trades per day reached"
+                elif len(self.s["open"]) >= fs_num(self.cfg, "FS_MAX_POS"):
+                    why = "max open positions reached"
+                elif not (fs_hm(self.cfg, "FS_ENTRY_FROM") <= mins < fs_hm(self.cfg, "FS_ENTRY_TO")):
+                    why = "outside the entry window"
+                elif not self.live_ok(sym):
+                    why = "signal is valid but the price is not live/fresh - entry refused"
+                else:
+                    why = self.enter(sym, sig)
+                if why:
+                    self.sym[sym].update(state="REJECTED" if "refused" not in why else "WAITING", reason=why)
+                else:
+                    self.sym[sym].update(state="IN TRADE", reason="paper position opened")
+            except Exception as e:  # noqa
+                self.errors.append(f"{sym}: {e}"[:200])
+        self.last_scan = {"at": t.strftime("%H:%M:%S"), "scanned": n, "halted": halted}
+
+    def stats(self):
+        T = self.s["closed"]
+        w = [x for x in T if x["net"] > 0]
+        gp, gl = sum(x["net"] for x in w), -sum(x["net"] for x in T if x["net"] <= 0)
+        eq = [self.s["start"]] + self.s["curve"]
+        pk, dd = eq[0], 0.0
+        for v in eq:
+            pk = max(pk, v)
+            dd = max(dd, pk - v)
+        mult, nloss, paused = fs_adapt(T)
+        return {"trades": len(T), "wins": len(w), "losses": len(T) - len(w), "net": round(sum(x["net"] for x in T), 2), "win_rate": round(100 * len(w) / len(T), 1) if T else None,
+                "profit_factor": round(gp / gl, 2) if gl else None, "max_drawdown": round(dd, 2), "risk_multiplier": mult, "loss_streak": nloss, "paused": paused,
+                "today": round(sum(x["net"] for x in T if str(x["closed"])[:10] == self.day), 2)}
+
+    def view(self):
+        rows = []
+        for s in self.symbols():
+            x = {k: v for k, v in (self.sym.get(s) or {"state": "NO DATA", "reason": "not scanned yet"}).items() if k != "_key"}
+            rows.append({"sym": s, **x})
+        return {"enabled": str((self.cfg or {}).get("FS_ENABLED") or "ON").upper() != "OFF", "tf": int(fs_num(self.cfg, "FS_TF")), "mode": "PAPER", "rows": rows,
+                "open": list(self.s["open"].values()), "closed": self.s["closed"][-60:], "stats": self.stats(), "last_scan": self.last_scan, "errors": list(self.errors)[-5:],
+                "params": {k: (self.cfg or {}).get(k) or v for k, v in FS_DEFAULTS.items()}, "equity": round(self.equity(), 2), "start": self.s["start"]}
+
+
+def fib_backtest_json(app, sym, tf):
+    """Replays the strategy over the REAL exchange history the runner holds for this stock (Shoonya TPSeries). Decisions use only past candles; entries fill at the next candle's open.
+    If the history is missing or too short it says so - it never invents candles."""
+    fs = app.fs
+    hist = fs.hist.get(sym)
+    if not hist:
+        return {"ok": False, "reason": "no exchange history loaded for this symbol yet (log in to Shoonya and wait a minute)"}
+    bars = fs_agg(hist, tf, time.time())
+    P = fs_params(app.cfg)
+    if len(bars) < P["ema"] + 30:
+        return {"ok": False, "reason": f"only {len(bars)} completed {tf}-minute candles of history - at least {P['ema'] + 30} are needed", "candles": len(bars)}
+    r = fs_backtest(bars, P, cost_fn=fs.cost, slip_bps=fs_num(app.cfg, "FS_SLIP_BPS"), capital=fs_num(app.cfg, "FS_CAPITAL"), risk_pct=fs_num(app.cfg, "FS_RISK_PCT"), sym=sym, tf=tf)
+    first, last = bars[0]["t"], bars[-1]["t"]
+    return {"ok": True, "sym": sym, "tf": tf, "candles": len(bars), "from": dt.datetime.fromtimestamp(first, IST).strftime("%Y-%m-%d"), "to": dt.datetime.fromtimestamp(last, IST).strftime("%Y-%m-%d"),
+            "note": "past results on real candles; costs and slippage included; not a promise about the future", **r}
+
+
 class App:
     def __init__(self, cfg):
         import requests
@@ -4048,12 +4685,23 @@ class App:
         self.delayed = None
         self.chain_tr = ChainTrader(cfg, self.book, self.notify, journal=self.journal)
         self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
+        self.fs = FibSwing(cfg, self.book, self.charges, self.broker, app=self)
         self.trader.defer = self.lv.priority_for
         self.bn = BinanceLink()
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
         self._chain_lock = threading.Lock()
+
+    def _fs_history_loop(self):
+        """Loads the multi-day 1-minute history the Fibonacci strategy needs (EMA200). Only while logged in and the feed is LIVE; every 10 minutes at most."""
+        while True:
+            try:
+                if self.sh_auth and self.sh_auth.session and self.feed and getattr(self.feed, "state", "") == "LIVE":
+                    self.fs.refresh_history()
+            except Exception as e:  # noqa
+                self.fs.errors.append(f"history: {scrub(e, self.cfg)}"[:200])
+            time.sleep(60)
 
     def _lv_backfill_loop(self):
         """Keeps today's 1-minute exchange history for the scanned symbols (so a late start still has the 09:15-09:30 candles)
@@ -4355,6 +5003,7 @@ class App:
             else:
                 self.trader.log("start", f"{self.broker}: connecting to {len(self.tokens)} symbols in {self.trader.mode()} mode")
         threading.Thread(target=self._lv_backfill_loop, daemon=True).start()
+        threading.Thread(target=self._fs_history_loop, daemon=True).start()
         seen = {}
         last_portal = time.time()
         ver, last_slow, last_orders = -1, 0.0, 0.0
@@ -4390,6 +5039,10 @@ class App:
                 self.lv.step(self.market)
             except Exception as e:  # noqa
                 self.lv.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
+            try:
+                self.fs.step(self.market)
+            except Exception as e:  # noqa
+                self.fs.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
             for s, q in self.book.snapshot().items():                     # act on every symbol that ticked since last pass
                 if q.get("recv") != seen.get(s):
                     seen[s] = q.get("recv")
