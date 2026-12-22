@@ -3042,6 +3042,125 @@ def paper_progress(app):
             "why_none_today": why}
 
 
+def portfolio_view(app):
+    """ONE picture of every PAPER account: where the (virtual) money is, what is open, and the profit / loss of each strategy.
+    Built only from the saved paper books - nothing estimated. A value that cannot be known is None (shown as a dash)."""
+    snap = app.book.snapshot()
+    ltp = lambda sym, fb: (snap.get(sym) or {}).get("p") or fb
+    accts, rows = [], []
+
+    def add(key, name, kind, start, closed, opened, note=None):
+        nets = [c for c in closed if c is not None]
+        unreal = sum(r["unrealized"] for r in opened if r["unrealized"] is not None) if opened else 0.0
+        inv = sum(r["invested"] for r in opened) if opened else 0.0
+        real = round(sum(nets), 2)
+        accts.append({"key": key, "name": name, "kind": kind, "start": start, "realized": real, "unrealized": round(unreal, 2), "net": round(real + unreal, 2),
+                      "invested": round(inv, 2), "equity": round(start + real + unreal, 2) if start else None,
+                      "return_pct": round((real + unreal) / start * 100, 2) if start else None,
+                      "trades": len(nets), "wins": sum(1 for n in nets if n > 0), "losses": sum(1 for n in nets if n < 0),
+                      "win_rate": round(100 * sum(1 for n in nets if n > 0) / len(nets), 1) if nets else None,
+                      "open": len(opened), "note": note})
+        rows.extend({**r, "account": name, "kind": kind} for r in opened)
+
+    P = app.paper.s
+    op = []
+    for sym, p in (P.get("pos") or {}).items():
+        l = ltp(sym, None)
+        op.append({"sym": sym, "dir": "LONG", "qty": p["qty"], "entry": p["avg"], "ltp": l, "invested": round(p["avg"] * p["qty"], 2),
+                   "unrealized": round((l - p["avg"]) * p["qty"], 2) if l else None})
+    add("stocks", app.trader.strat()["name"], "Stocks (delivery)", float(P.get("start") or 0), [t.get("pnl") for t in P.get("trades") or []], op)
+
+    lv_nets, today = [], app.lv.day
+    try:
+        for fn in sorted(os.listdir(HOME)):
+            if fn.startswith("lowvol_") and fn.endswith(".json") and fn != f"lowvol_{today}.json":
+                try:
+                    lv_nets += [c.get("net") for c in (json.load(open(os.path.join(HOME, fn))).get("acct") or {}).get("closed") or []]
+                except (OSError, ValueError):
+                    pass
+    except OSError:
+        pass
+    lv_nets += [c.get("net") for c in app.lv.acct.get("closed") or []]
+    op = []
+    for sym, o in (app.lv.acct.get("open") or {}).items():
+        l = ltp(sym, None)
+        sgn = 1 if o.get("dir") == "LONG" else -1
+        op.append({"sym": sym, "dir": o.get("dir"), "qty": o["qty"], "entry": o["entry"], "ltp": l, "invested": round(o["entry"] * o["qty"], 2),
+                   "unrealized": round(sgn * (l - o["entry"]) * o["qty"], 2) if l else None})
+    add("lowvol", "5-minute low-volume breakout (default intraday)", "Intraday stocks", float(app.lv.acct.get("start") or 0), lv_nets, op,
+        "profit and loss added up over all saved days; each day starts from the same capital")
+
+    ch = app.chain_tr.s if getattr(app, "chain_tr", None) else {}
+    op = []
+    o = ch.get("open")
+    if o:
+        q = snap.get(o["sym"]) or {}
+        l = q.get("bid") or q.get("p")
+        op.append({"sym": o.get("tsym") or o["sym"], "dir": "LONG", "qty": o["qty"], "entry": o["entry"], "ltp": l, "invested": round(o["entry"] * o["qty"], 2),
+                   "unrealized": round((l - o["entry"]) * o["qty"], 2) if l else None})
+    add("chain", ChainTrader.STRATEGY, "Options (CE/PE)", 0.0, [t.get("pnl") for t in ch.get("trades") or []], op, "no fixed capital: money used per trade")
+
+    so = app.opt.s or {}
+    op = []
+    o = so.get("open")
+    if o:
+        op.append({"sym": o.get("name"), "dir": "SPREAD", "qty": o.get("qty"), "entry": o.get("debit"), "ltp": None,
+                   "invested": round((o.get("debit") or 0) * (o.get("qty") or 0), 2), "unrealized": None})
+    add("spread", "NIFTY debit spread", "Options (spread)", 0.0, [t.get("pnl") for t in so.get("trades") or []], op, "no fixed capital: money used per trade")
+
+    tot = {"realized": round(sum(a["realized"] for a in accts), 2), "unrealized": round(sum(a["unrealized"] for a in accts), 2),
+           "invested": round(sum(a["invested"] for a in accts), 2), "trades": sum(a["trades"] for a in accts), "open": len(rows),
+           "wins": sum(a["wins"] for a in accts), "losses": sum(a["losses"] for a in accts)}
+    tot["net"] = round(tot["realized"] + tot["unrealized"], 2)
+    tot["win_rate"] = round(100 * tot["wins"] / (tot["wins"] + tot["losses"]), 1) if (tot["wins"] + tot["losses"]) else None
+    by = {}
+    for r in rows:
+        by[r["kind"]] = round(by.get(r["kind"], 0) + r["invested"], 2)
+    return {"accounts": accts, "open": rows, "total": tot, "allocation": by, "reset_at": getattr(app, "paper_reset_at", None), "mode": "PAPER"}
+
+
+PAPER_RESET_PHRASE = "RESET PAPER"
+
+
+def reset_paper(app):
+    """Start every PAPER account again from zero. The old books are MOVED to ~/vision_live/archive/ (nothing is deleted), so the numbers can still be
+    looked at later. REAL orders, settings, the Shoonya login and all safety locks are not touched."""
+    stamp = now().strftime("%Y%m%d_%H%M%S")
+    arch = os.path.join(HOME, "archive", f"paper_reset_{stamp}")
+    os.makedirs(arch, exist_ok=True)
+    moved = []
+    names = [PAPER_FILE, OPT_FILE, os.path.join(HOME, "options_chain_paper.json"), os.path.join(HOME, "journal.jsonl")]
+    try:
+        names += [os.path.join(HOME, f) for f in os.listdir(HOME) if (f.startswith("lowvol_") or f.startswith("curve_")) and f.endswith(".json")]
+    except OSError:
+        pass
+    for fp in names:
+        if os.path.exists(fp):
+            try:
+                os.replace(fp, os.path.join(arch, os.path.basename(fp)))
+                moved.append(os.path.basename(fp))
+            except OSError:
+                pass
+    cap = float(app.cfg.get("PAPER_CAPITAL") or 100000)
+    app.paper.s = {"cash": cap, "start": cap, "pos": {}, "trades": [], "fills": [], "done": {}}
+    app.paper.save()
+    app.opt.s = {"open": None, "trades": [], "entered": {}}
+    app.opt.sig, app.opt.legs = None, None
+    app.opt.save()
+    app.chain_tr.s = {"open": None, "trades": [], "signals": {}}
+    app.chain_tr.save() if hasattr(app.chain_tr, "save") else None
+    app.lv.reset_day(now().date().isoformat())
+    app.lv.save()
+    app.curve = []
+    with app.journal.lock:
+        app.journal.ev, app.journal.n = [], 0
+    app.paper_reset_at = now().isoformat(timespec="seconds")
+    _STATE_CACHE.update(at=0, v=None)
+    audit("paper_reset", moved=len(moved), archive=arch)
+    app.journal.add("PAPER_RESET", f"all PAPER accounts were reset to zero by you (old books kept in {arch})", source="user")
+    return {"ok": True, "moved": moved, "archive": arch, "capital": cap, "at": app.paper_reset_at}
+
+
 def state_json(app, max_age=0.2):
     """Everything the screens show, built from ONE snapshot of the central state (cached 200 ms so many screens share one build)."""
     with _STATE_CACHE["lock"]:
@@ -3129,7 +3248,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3192,8 +3311,8 @@ class QuietServer(ThreadingHTTPServer):
 
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
-PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/orders/cancel_all", "/live/revoke")
+PORTAL_PATHS = ("/api/state", "/api/ping", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3314,7 +3433,7 @@ def make_handler(app):
                 self.send_error(403); return                # the portal can only stop/pause/resume and close PAPER positions - never buy
             pause_file = os.path.join(os.path.dirname(KILL_FILE), "PAUSED")
             body = {}
-            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke"):
+            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset"):
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     body = json.loads(self.rfile.read(min(n, 2000)).decode("utf-8", "ignore") or "{}")
@@ -3368,6 +3487,14 @@ def make_handler(app):
                     app.journal.add("LIVE_ENABLED", msg, mode="LIVE", source="user")
                 b = json.dumps({"ok": ok, "msg": msg}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+            if self.path == "/paper/reset":
+                ok = isinstance(body, dict) and str(body.get("confirm") or "").strip().upper() == PAPER_RESET_PHRASE
+                try:
+                    res = reset_paper(app) if ok else {"ok": False, "msg": f"type {PAPER_RESET_PHRASE} to confirm"}
+                except Exception as e:  # noqa
+                    res = {"ok": False, "msg": "reset failed: " + scrub(e, app.cfg)}
+                b = json.dumps(res).encode()
+                self.send_response(200 if res.get("ok") else 400); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
             if self.path == "/resume" and tf is not None and tf.enabled() and os.path.exists(KILL_FILE):
                 ok, msg = tf.check(body.get("code"), "resume")
                 if not ok:
