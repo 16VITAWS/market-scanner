@@ -215,3 +215,11 @@ def test_streamed_contracts_and_futures_are_listed_for_charts(monkeypatch):
     assert c["futures"][0]["ltp"] == 25010.5
     row = c["options"]["NIFTY"]["rows"][0]
     assert row["ce_ltp"] == 101.25 and row["pe_ltp"] is None            # a price that has not arrived is None, never 0 or a guess
+
+
+def test_feed_trouble_separates_weak_network_from_login():
+    assert V.feed_trouble("NEEDS LOGIN", "", None) == (True, None)
+    assert V.feed_trouble("RECONNECTING", "HTTPSConnectionPool: Read timed out", {"uid": "x"}) == (False, "SLOW")   # weak network alone: no needless re-login
+    assert V.feed_trouble("DISCONNECTED", "Session Expired : Invalid Session Key", {"uid": "x"})[0] is True          # session/token error: ask for the login
+    assert V.feed_trouble("LIVE", "", {"uid": "x"}) == (False, "OK")
+    assert V.feed_trouble("RECONNECTING", "", None)[0] is True                                                      # no session at all
