@@ -783,6 +783,18 @@ def sh_tick(m):
     return out
 
 
+def feed_trouble(state, last_error, session):
+    """Why a feed is not LIVE, in two plain flags for the portal: does the user have to log in to Shoonya again, or is it just a weak network?
+    A weak network alone never clears the session (no needless re-login), but a feed that keeps failing with a session / token error asks for the login."""
+    err = (last_error or "").lower()
+    net = any(k in err for k in ("timed out", "timeout", "connection", "resolve", "network", "unreachable", "reset", "ssl", "eof", "broken pipe", "temporary failure"))
+    auth = any(k in err for k in ("session", "token", "expired", "unauthor", "invalid", "login", "not_ok", "not ok"))
+    bad = state in ("DISCONNECTED", "RECONNECTING", "DEGRADED", "CONNECTING")
+    need = state == "NEEDS LOGIN" or not session or (bad and auth and not net)
+    network = "SLOW" if (bad and net) else ("OK" if state == "LIVE" else None)
+    return bool(need), network
+
+
 class ShoonyaFeed(threading.Thread):
     """Shoonya WebSocket: auth with the day's OAuth token, touchline subscription, reconnect with backoff + REST snapshot."""
     daemon = True
@@ -795,16 +807,22 @@ class ShoonyaFeed(threading.Thread):
         if auth.session:
             self.login_event.set()
 
-    def snapshot_rest(self):
+    def snapshot_rest(self, budget=40):
+        """Fill prices missed while offline. Runs in the background with a time budget and stops after 3 failures in a row, so a weak network can never keep the feed stuck on CONNECTING."""
+        t0, fails = time.time(), 0
         for tok, sym in list(self.tokens.items()):
+            if time.time() - t0 > budget or fails >= 3 or self.stop_flag:
+                break
             try:
                 ex, tk = tok.split("|") if "|" in tok else ("NSE", tok)
                 j = self.auth.post("GetQuotes", {"uid": self.auth.session["uid"], "exch": ex, "token": tk})
                 if isinstance(j, dict) and j.get("stat") == "Ok" and j.get("lp"):
                     d = sh_tick(j); d.pop("t", None); d["src"] = "shoonya-rest"
                     self.book.update(sym, d)
+                    fails = 0
             except Exception as e:  # noqa
                 self.last_error = scrub(e, self.cfg)
+                fails += 1
             time.sleep(0.25)
 
     def run(self):
@@ -817,7 +835,7 @@ class ShoonyaFeed(threading.Thread):
                 continue
             try:
                 self.state = "CONNECTING" if attempt == 0 else "RECONNECTING"
-                self.snapshot_rest()
+                threading.Thread(target=self.snapshot_rest, daemon=True).start()          # in the background: the socket opens at once
                 sess = self.auth.session
 
                 def on_open(ws):
@@ -924,9 +942,13 @@ class ShoonyaFeed(threading.Thread):
         st = self.state
         if st == "LIVE" and age is not None and age > 30 and market_state() == "OPEN":
             st = "DEGRADED"
+        login_needed, network = feed_trouble(st, self.last_error, self.auth.session)
+        if st == "RESYNCING" and market_state() != "OPEN":
+            st = "CONNECTED - MARKET CLOSED"                       # logged in and subscribed; prices start when NSE opens (not an error)
         return {"state": st, "last_tick_age_s": round(age, 1) if age is not None else None, "reconnects": self.reconnects,
                 "last_reconnect": getattr(self, "last_reconnect", None), "method": "WebSocket (touchline)",
-                "last_error": self.last_error, "broker": "shoonya", "login_url": "/shoonya/login" if st == "NEEDS LOGIN" else None,
+                "last_error": self.last_error, "broker": "shoonya", "login_url": "/shoonya/login" if (st == "NEEDS LOGIN" or login_needed) else None,
+                "login_needed": login_needed, "network": network,
                 "connected_since": dt.datetime.fromtimestamp(self.connected_at, IST).strftime("%H:%M:%S") if self.connected_at else None}
 
 
@@ -3242,6 +3264,9 @@ def make_handler(app):
                 b = (f"<html><body style='font:18px system-ui;background:#0B1220;color:#E8EEF8;padding:40px'><h2>{'Logged in to Shoonya' if ok else 'Login failed'}</h2>"
                      f"<p>{msg}</p><p><a style='color:#9FD0FF' href='/'>Back to VISION LIVE</a></p></body></html>").encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(b)
+            elif self.path.split("?")[0] == "/api/ping":                 # tiny and instant: lets the portal tell "runner closed" from "slow network"
+                b = json.dumps({"ok": True, "t": time.time(), "feed": (app.feed.health() if app.feed else {"state": "NOT STARTED"})}, default=str).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
             elif self.path == "/api/state":
                 b = json.dumps(state_json(app), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors()
                 self.end_headers(); self.wfile.write(b)
