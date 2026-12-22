@@ -7,7 +7,10 @@ try{if(new URLSearchParams(location.search).get('embed')==='1')return}catch(e){}
 const SEEN='vision2:runner_seen',esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let bar=null,busy=false,hideUntil=0,warned=false,lastKey='';
 const seen=()=>{try{return !!localStorage.getItem(SEEN)}catch(e){return false}};
-function mk(){if(bar)return bar;bar=document.createElement('div');bar.id='shBar';bar.style.cssText='position:sticky;top:0;z-index:9999;display:none;padding:9px 14px;font:600 14px system-ui,sans-serif;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:2px solid #0006';document.body.insertBefore(bar,document.body.firstChild);return bar}
+function setH(h){try{document.documentElement.style.setProperty('--shbar-h',h+'px')}catch(e){}}
+function css(){if(document.getElementById('shBarCss'))return;const st=document.createElement('style');st.id='shBarCss';
+ st.textContent='@keyframes shPulse{0%{box-shadow:0 0 0 0 #2FE39A99}70%{box-shadow:0 0 0 12px #2FE39A00}100%{box-shadow:0 0 0 0 #2FE39A00}}.top{top:var(--shbar-h,0px)!important}@media(min-width:901px){nav.side{top:calc(var(--toph,60px) + var(--shbar-h,0px))!important;height:calc(100vh - var(--toph,60px) - var(--shbar-h,0px))!important}}';document.head.appendChild(st)}
+function mk(){if(bar)return bar;css();bar=document.createElement('div');bar.id='shBar';bar.style.cssText='position:sticky;top:0;z-index:9999;display:none;padding:9px 14px;font:600 14px system-ui,sans-serif;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:2px solid #0006';document.body.insertBefore(bar,document.body.firstChild);try{new ResizeObserver(()=>setH(bar.style.display==='none'?0:bar.offsetHeight)).observe(bar)}catch(e){}return bar}
 async function probe(){const t0=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),15000);
  try{const r=await fetch(LIVE_URL+'/api/ping',{signal:c.signal,cache:'no-store'});clearTimeout(to);let j=null;try{j=await r.json()}catch(e){}
   if(j&&j.feed)return {ok:true,feed:j.feed};
@@ -23,11 +26,11 @@ function decide(res,wasSeen){
  if(!wasSeen)return {level:'none',key:'unseen'};
  if(res.why==='closed')return {level:'bad',login:false,key:'closed',msg:'The laptop runner is not running (or this browser cannot reach it). Double-click VISION-LIVE.bat on the laptop, then log in to Shoonya here.'};
  return {level:'warn',login:true,key:'slow',msg:'Weak network: the laptop runner is answering slowly. Still trying. You can log in to Shoonya now - the login page opens on the laptop.'}}
-function paint(d){const b=mk();if(d.level==='none'||Date.now()<hideUntil&&d.level!=='bad'){b.style.display='none';document.title=document.title.replace(/^🔑 /,'');return}
- b.style.display='flex';b.style.background=d.level==='bad'?'#7a1020':'#6b4a00';b.style.color='#fff';
- b.innerHTML=`<span style="flex:1;min-width:220px">${d.msg}</span>${d.login?'<a id="shGo" href="'+LIVE_URL+'/shoonya/login" target="_blank" rel="noopener" style="background:#2FE39A;color:#04120C;padding:7px 14px;border-radius:8px;text-decoration:none;font-weight:800">🔑 Login to Shoonya</a>':''}<button id="shRetry" style="background:#ffffff22;color:#fff;border:1px solid #fff6;border-radius:8px;padding:6px 10px;cursor:pointer">Check again</button>${d.level==='warn'?'<button id="shLater" style="background:none;color:#fffb;border:0;cursor:pointer">Hide 10 min</button>':''}`;
+function paint(d){const b=mk();if(d.level==='none'){b.style.display='none';setH(0);document.title=document.title.replace(/^🔑 /,'');return}
+ if(b.previousElementSibling&&b.parentNode)b.parentNode.insertBefore(b,b.parentNode.firstChild);b.style.display='flex';setH(b.offsetHeight);b.style.background=d.level==='bad'?'#7a1020':'#6b4a00';b.style.color='#fff';
+ b.innerHTML=`<span style="flex:1;min-width:220px">${d.msg}</span>${d.login?'<a id="shGo" href="'+LIVE_URL+'/shoonya/login" target="_blank" rel="noopener" style="background:#2FE39A;color:#04120C;padding:9px 18px;border-radius:10px;text-decoration:none;font-weight:900;font-size:15px;animation:shPulse 1.6s infinite;box-shadow:0 0 0 0 #2FE39A99">🔑 Login to Shoonya</a>':''}<button id="shRetry" style="background:#ffffff22;color:#fff;border:1px solid #fff6;border-radius:8px;padding:6px 10px;cursor:pointer">Check again</button>`;
  const go=b.querySelector('#shGo');if(go)go.onclick=e=>{const w=window.open(LIVE_URL+'/shoonya/login','shoonyaLogin','width=520,height=720');if(w){e.preventDefault();try{window.LIVE_POP=w}catch(x){}if(typeof LIVE_POP!=='undefined')try{LIVE_POP=w}catch(x){}if(typeof toast==='function')toast('Log in on Shoonya\'s page - this window closes by itself when done')}};
- b.querySelector('#shRetry').onclick=()=>tick(true);const l=b.querySelector('#shLater');if(l)l.onclick=()=>{hideUntil=Date.now()+600000;b.style.display='none'};
+ b.querySelector('#shRetry').onclick=()=>tick(true);
  if(d.key==='login'&&!/^🔑 /.test(document.title))document.title='🔑 '+document.title}
 async function tick(force){if(busy&&!force)return;busy=true;try{const was=seen(),res=await probe();if(res.ok){try{localStorage.setItem(SEEN,String(Date.now()))}catch(e){}}
   const d=decide(res,was||res.ok);
