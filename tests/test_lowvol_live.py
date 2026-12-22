@@ -223,3 +223,51 @@ def test_feed_trouble_separates_weak_network_from_login():
     assert V.feed_trouble("DISCONNECTED", "Session Expired : Invalid Session Key", {"uid": "x"})[0] is True          # session/token error: ask for the login
     assert V.feed_trouble("LIVE", "", {"uid": "x"}) == (False, "OK")
     assert V.feed_trouble("RECONNECTING", "", None)[0] is True                                                      # no session at all
+
+
+def _mini_app(tmp_path, monkeypatch):
+    monkeypatch.setattr(V, "HOME", str(tmp_path))
+    monkeypatch.setattr(V, "PAPER_FILE", str(tmp_path / "live_paper.json"))
+    monkeypatch.setattr(V, "OPT_FILE", str(tmp_path / "options_paper.json"))
+    book = FakeBook()
+    book.q["TCS"] = {"p": 110.0}
+    cfg = {"PAPER_CAPITAL": "100000"}
+    paper = V.Paper(100000, path=str(tmp_path / "live_paper.json"))
+    paper.s["pos"]["TCS"] = {"qty": 10, "avg": 100.0, "at": "2026-12-17T10:00:00"}
+    paper.s["trades"].append({"sym": "INFY", "qty": 1, "entry": 1, "exit": 2, "pnl": 50.0, "closed": "2026-12-17T11:00:00"})
+    paper.s["trades"].append({"sym": "SBIN", "qty": 1, "entry": 2, "exit": 1, "pnl": -20.0, "closed": "2026-12-17T12:00:00"})
+    paper.save()
+    app = type("A", (), {})()
+    app.cfg, app.book, app.paper, app.curve = cfg, book, paper, [1, 2]
+    app.trader = type("T", (), {"strat": lambda self: {"name": "Daily signal algo"}})()
+    app.opt = V.OptionsTrader(cfg, book, None, lambda *a, **k: None, path=str(tmp_path / "options_paper.json"))
+    app.opt.s["trades"].append({"name": "x", "pnl": 300.0})
+    app.chain_tr = V.ChainTrader(cfg, book, lambda *a, **k: None, path=str(tmp_path / "options_chain_paper.json"), journal=V.Journal(str(tmp_path / "journal.jsonl")))
+    app.journal = app.chain_tr.journal
+    app.lv = V.OpeningLowVol({"LV_CAPITAL": "100000"}, book, V.load_charges(), "SHOONYA", app=None)
+    app.lv.acct["closed"].append({"net": 200.0})
+    app.lv.acct["open"]["TCS"] = {"sym": "TCS", "dir": "SHORT", "qty": 5, "entry": 120.0}
+    return app
+
+
+def test_portfolio_view_adds_up_every_paper_account(tmp_path, monkeypatch):
+    app = _mini_app(tmp_path, monkeypatch)
+    pv = V.portfolio_view(app)
+    by = {a["key"]: a for a in pv["accounts"]}
+    assert by["stocks"]["realized"] == 30.0 and by["stocks"]["unrealized"] == 100.0 and by["stocks"]["open"] == 1
+    assert by["lowvol"]["realized"] == 200.0 and by["lowvol"]["unrealized"] == 50.0        # short 5 @120, now 110 -> +50
+    assert by["spread"]["realized"] == 300.0 and by["chain"]["trades"] == 0
+    assert pv["total"]["realized"] == 530.0 and pv["total"]["unrealized"] == 150.0 and pv["total"]["net"] == 680.0
+    assert pv["total"]["open"] == 2 and pv["total"]["trades"] == 4
+
+
+def test_reset_paper_zeroes_everything_and_keeps_an_archive(tmp_path, monkeypatch):
+    app = _mini_app(tmp_path, monkeypatch)
+    app.lv.save()
+    res = V.reset_paper(app)
+    assert res["ok"] and "live_paper.json" in res["moved"]
+    assert (tmp_path / "archive").is_dir() and any(True for _ in (tmp_path / "archive").rglob("live_paper.json"))   # old books are kept, not deleted
+    pv = V.portfolio_view(app)
+    assert pv["total"]["trades"] == 0 and pv["total"]["open"] == 0 and pv["total"]["net"] == 0
+    assert app.paper.s["cash"] == 100000.0 and app.paper.s["trades"] == [] and app.lv.acct["closed"] == []
+    assert not (tmp_path / "real_orders.json").exists()                                    # real-order history is never touched
