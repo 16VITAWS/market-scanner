@@ -1,0 +1,210 @@
+"""F&O desk (paper): your own stock list, 15k account, max 3 trades, ranking, tight stop, big-player read, explanations, chart payload."""
+import datetime as dt
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "runner"))
+import vision_live as V  # noqa: E402
+
+DAY = "2026-12-14"                                                              # a Monday
+D0 = dt.datetime.combine(dt.date.fromisoformat(DAY), dt.time(9, 15), V.IST).timestamp()
+NOW = dt.datetime.combine(dt.date.fromisoformat(DAY), dt.time(10, 6), V.IST)
+
+
+def mk5(k, o, h, l, c, v):
+    t = D0 + k * 300
+    per = v / 5.0
+    return [[t, o, h, l, o, per], [t + 60, o, o, o, o, per], [t + 120, o, o, o, o, per], [t + 180, o, o, o, o, per], [t + 240, o, max(o, c), min(o, c), c, per]]
+
+
+def minutes(vols_break=2500, ref_lo=100.1, ref_hi=100.5):
+    bars = []
+    bars += mk5(0, 100.3, 100.6, 100.0, 100.4, 1000)
+    bars += mk5(1, 100.4, ref_hi, ref_lo, 100.3, 400)                           # lowest volume = reference candle
+    bars += mk5(2, 100.3, 100.55, 100.05, 100.35, 900)
+    for k in range(3, 9):                                                       # quiet candles inside the reference range
+        bars += mk5(k, 100.3, 100.42, 100.2, 100.3 + (0.05 if k % 2 else -0.02), 700 + 50 * k)
+    bars += mk5(9, 100.4, 100.75, 100.38, 100.72, vols_break)                    # 10:00 candle closes above the reference high on big volume
+    return bars
+
+
+class FakeBook:
+    def __init__(self):
+        self.q = {}
+
+    def get(self, sym):
+        return dict(self.q.get(sym, {}))
+
+    def candles(self, sym):
+        return []
+
+    def snapshot(self):
+        return dict(self.q)
+
+
+def desk(tmp_path, monkeypatch, cfg=None, syms=("AAA",)):
+    monkeypatch.setattr(V, "HOME", str(tmp_path))
+    monkeypatch.setattr(V, "now", lambda: NOW)
+    t = NOW.timestamp()
+    monkeypatch.setattr(V.time, "time", lambda: t)
+    book = FakeBook()
+    src = V.LIVE_SRC[0]
+    book.q["NIFTY"] = {"p": 100.3, "pc": 100.0, "recv": t, "src": src}
+    for s in syms:
+        book.q[s] = {"p": 100.75, "pc": 100.0, "ask": 100.75, "bid": 100.7, "recv": t, "src": src}
+    d = V.FnoDesk(cfg or {}, book, V.load_charges(), "SHOONYA", app=None)
+    d.universe = ["AAA", "BBB", "CCC"] + [f"S{i}" for i in range(20)]
+    for s in syms:
+        d.hist[s] = minutes()
+    return d, book
+
+
+def test_defaults_match_the_rules_you_gave(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+    assert d.acct["start"] == 15000 and V.lv_num(d.cfg, "LV_MAX_TRADES") == 3 and V.lv_num(d.cfg, "LV_RR") == 3
+    assert V.lv_num(d.cfg, "LV_MAX_RISK_PCT") <= 0.8
+    r = " ".join(d.rules())
+    assert "15,000" in r and "3 trades" in r and "1:3" in r
+
+
+def test_selection_rules_and_start_stop(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+    assert not d.command("/fno/select", {"symbols": ["AAA", "NOTASTOCK"]})["ok"]
+    assert not d.command("/fno/select", {"symbols": [f"S{i}" for i in range(13)]})["ok"]
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    assert d.command("/fno/select", {"symbols": ["aaa", "BBB", "AAA"]})["selected"] == ["AAA", "BBB"]
+    assert not d.running() and d.command("/fno/start", {})["ok"] and d.running()
+    assert d.command("/fno/stop", {})["ok"] and not d.running()
+    d2 = V.FnoDesk({}, d.book, V.load_charges(), "SHOONYA", app=None)             # the choice survives a restart; the START does not carry to another day
+    assert d2.selected == ["AAA", "BBB"]
+    d.command("/fno/start", {})
+    d.started_day = "2020-01-01"
+    assert not d.running()
+    d.selected = []
+    assert not d.command("/fno/start", {})["ok"]                                                   # nothing chosen
+
+
+def test_smart_money_reads_buying_selling_absorption_and_rejection():
+    cs = []
+    for i in range(10):
+        cs.append({"t": D0 + i * 300, "o": 100, "h": 100.4, "l": 99.8, "c": 100.1, "v": 1000, "vmiss": False})
+    base = [dict(c) for c in cs]
+    buy = base + [{"t": D0 + 10 * 300, "o": 100.1, "h": 101.0, "l": 100.05, "c": 100.95, "v": 3500, "vmiss": False}]
+    r = V.fno_smart_money(buy)
+    assert r["events"][-1]["kind"] == "AGGRESSIVE BUYING" and r["bias"] == "BUY" and r["suspicious"]
+    sell = base + [{"t": D0 + 10 * 300, "o": 100.1, "h": 100.15, "l": 99.1, "c": 99.2, "v": 3000, "vmiss": False}]
+    assert V.fno_smart_money(sell)["bias"] == "SELL"
+    absorb = base + [{"t": D0 + 10 * 300, "o": 100.0, "h": 100.2, "l": 99.95, "c": 100.15, "v": 3000, "vmiss": False}]
+    e = V.fno_smart_money(absorb)["events"][-1]
+    assert e["kind"] == "ABSORPTION" and "absorbing" in e["note"]
+    trap = base + [{"t": D0 + 10 * 300, "o": 100.1, "h": 101.2, "l": 100.0, "c": 100.2, "v": 4000, "vmiss": False}]
+    assert V.fno_smart_money(trap)["events"][-1]["kind"] == "REJECTION AT HIGH" and V.fno_smart_money(trap)["bias"] == "SELL"
+    assert V.fno_smart_money(base)["bias"] == "NEUTRAL" and V.fno_smart_money(base)["events"] == []             # quiet tape: nothing invented
+
+
+def test_vwap_is_volume_weighted_and_skips_unknown_volume():
+    cs = [{"h": 10, "l": 10, "c": 10, "v": 100, "vmiss": False}, {"h": 20, "l": 20, "c": 20, "v": 300, "vmiss": False}, {"h": 99, "l": 99, "c": 99, "v": 0, "vmiss": True}]
+    assert V.fno_vwap(cs) == [10.0, 17.5, 17.5]
+
+
+def test_setup_is_explained_scored_and_only_traded_once_started(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.command("/fno/select", {"symbols": ["AAA"]})
+    d.step("OPEN")
+    S = d.sym["AAA"]
+    assert S["state"] == "SETUP" and "NOT started" in S["reason"] and not d.acct["open"]
+    assert S["score"] >= 65 and len(S["why"]) >= 6 and S["smart"]["bias"] == "BUY"
+    assert "Reference candle 09:20" in S["why"][0]
+    d.command("/fno/start", {})
+    d._last = 0
+    d.step("OPEN")
+    o = d.acct["open"]["AAA"]
+    assert d.sym["AAA"]["state"] == "IN TRADE" and o["dir"] == "LONG" and d.acct["trades_today"] == 1
+    assert o["entry"] * o["qty"] <= 15000 and o["risk_amount"] <= 15000 * 0.015 + 1                  # never more than the 15k, never more than the risk budget
+    assert (o["entry"] - o["stop"]) / o["entry"] * 100 <= 0.8 and abs((o["target"] - o["entry"]) / (o["entry"] - o["stop"]) - 3) < 0.05
+    assert any("Size:" in w for w in o["why"]) and o["score"] >= 65
+
+
+def test_stop_loss_is_small_and_target_pays_three_times(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.command("/fno/select", {"symbols": ["AAA"]}); d.command("/fno/start", {}); d.step("OPEN")
+    o = dict(d.acct["open"]["AAA"])
+    d.manage("AAA", o["stop"] - 0.01)
+    t = d.acct["closed"][-1]
+    assert t["exit_reason"] == "STOP" and -15000 * 0.03 < t["net"] < 0
+    d2, _ = desk(tmp_path / "x" if False else tmp_path, monkeypatch)
+    d2.acct = {"start": 15000.0, "cash": 15000.0, "open": {}, "closed": [], "curve": [], "trades_today": 0}
+    d2.sym = {}
+    monkeypatch.setattr(d2, "subscribe", lambda: None)
+    d2.command("/fno/select", {"symbols": ["AAA"]}); d2.command("/fno/start", {}); d2._last = 0; d2.step("OPEN")
+    o2 = d2.acct["open"]["AAA"]
+    d2.manage("AAA", o2["target"] + 0.01)
+    t2 = d2.acct["closed"][-1]
+    assert t2["exit_reason"] == "TARGET" and t2["net"] > 0 and t2["net"] > 2 * o2["risk_amount"] * 0.7
+
+
+def test_only_the_best_setups_use_the_daily_trades(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch, cfg={"FNO_MAX_TRADES": "1"}, syms=("AAA", "BBB"))
+    d.hist["BBB"] = minutes(vols_break=1100)                                           # weaker volume confirmation -> lower score
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.command("/fno/select", {"symbols": ["BBB", "AAA"]}); d.command("/fno/start", {}); d.step("OPEN")
+    assert list(d.acct["open"]) == ["AAA"]
+    assert d.sym["BBB"]["score"] < d.sym["AAA"]["score"]
+    assert "already took the 1 trades" in d.sym["BBB"]["reason"]
+
+
+def test_tiny_stop_and_low_score_and_charges_are_refused(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch, cfg={"FNO_MIN_STOP_PCT": "0.9", "FNO_MAX_STOP_PCT": "5"})
+    d.command("/fno/select", {"symbols": ["AAA"]}) if False else None
+    d.selected = ["AAA"]
+    d.step("OPEN")
+    assert d.sym["AAA"]["state"] == "REJECTED" and "noise" in d.sym["AAA"]["reason"]
+    d2, _ = desk(tmp_path, monkeypatch, cfg={"FNO_MIN_SCORE": "99"})
+    d2.selected, d2.started_day = ["AAA"], DAY
+    d2.step("OPEN")
+    assert d2.sym["AAA"]["state"] == "REJECTED" and "below the 99" in d2.sym["AAA"]["reason"] and not d2.acct["open"]
+    d3, _ = desk(tmp_path, monkeypatch, cfg={"FNO_MAX_COST_PCT": "0.1"})
+    d3.selected, d3.started_day = ["AAA"], DAY
+    d3.step("OPEN")
+    assert d3.sym["AAA"]["state"] == "REJECTED" and "charges" in d3.sym["AAA"]["reason"]
+
+
+def test_big_players_moving_the_other_way_blocks_the_trade(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    h = [b for b in minutes() if b[0] < D0 + 8 * 300]
+    h += mk5(8, 100.4, 100.9, 100.38, 100.4, 4000)                                         # huge volume, long upper wick: buyers trapped at the high
+    h += mk5(9, 100.4, 100.75, 100.38, 100.72, 2500)                                       # then a normal-looking breakout candle
+    d.hist["AAA"] = h
+    d.selected, d.started_day = ["AAA"], DAY
+    d.step("OPEN")
+    s = d.sym["AAA"]
+    assert not d.acct["open"] and s["state"] == "REJECTED" and "OTHER way" in s["reason"]
+
+
+def test_chart_payload_has_everything_the_screen_draws(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    d.selected, d.started_day = ["AAA"], DAY
+    d.step("OPEN")
+    app = type("A", (), {})()
+    app.fno, app.book = d, book
+    j = V.fno_chart_json(app, "aaa")
+    assert j["sym"] == "AAA" and j["n"] == 10 and len(j["vwap"]) == 10 and j["ref"]["v"] == 400
+    assert j["position"]["entry"] > 0 and j["position"]["opened_t"] and j["why"] and j["smart"]["bias"] in ("BUY", "SELL", "NEUTRAL") and j["rules"]
+    d.manage("AAA", j["position"]["stop"] - 0.01)
+    j = V.fno_chart_json(app, "AAA")
+    assert j["position"] is None and j["trades"][0]["exit_reason"] == "STOP" and j["trades"][0]["closed_t"]
+
+
+def test_view_and_checks_show_whether_it_is_working(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    d.selected = ["AAA", "BBB"]
+    d.step("OPEN")
+    v = d.view()
+    assert v["selected"] == ["AAA", "BBB"] and v["universe_n"] == len(d.universe) and len(v["rows"]) == 2 and v["rules"]
+    c = {x["sym"]: x for x in v["checks"]}
+    assert c["AAA"]["live"] and c["AAA"]["history"] and c["AAA"]["candles5"] == 10
+    assert not c["BBB"]["history"] and not c["BBB"]["live"]                              # a stock with no data is reported as such, never faked
+    assert v["running"] is False and v["settings"]["FNO_CAPITAL"] == "15000"
