@@ -5091,6 +5091,97 @@ class FnoDesk(OpeningLowVol):
         why[1:1] = extra
         S["why"] = why
 
+    def manage(self, sym, p, ts_exit=False):
+        o = self.acct["open"].get(sym)
+        sc = (o or {}).get("score")
+        n0 = len(self.acct["closed"])
+        super().manage(sym, p, ts_exit)
+        if len(self.acct["closed"]) > n0:
+            self.acct["closed"][-1]["score"] = sc
+            self.save()
+
+    @staticmethod
+    def _bucket(r):
+        r = (r or "").lower()
+        for key, name in (("yesterday", "yesterday's high/low rule"), ("opening candles", "yesterday's high/low rule"), ("market direction", "against the market side"),
+                          ("below the", "quality score under the minimum"), ("other way", "big players moving the other way"), ("noise", "stop too small (noise)"),
+                          ("already took", "3-trade limit already used"), ("charges", "charges too high for the target"), ("daily loss", "daily loss limit"),
+                          ("max open", "max open positions"), ("cutoff", "after the entry cutoff"), ("afford", "not enough free money")):
+            if key in r:
+                return name
+        return "other"
+
+    def eod_report(self):
+        """Plain-language review built ONLY from today's real paper numbers. Ideas to test, never conclusions: one day is a tiny sample."""
+        t = now()
+        final = t.hour * 60 + t.minute >= 930
+        cl = list(self.acct["closed"])
+        n = len(cl)
+        gross = round(sum(x.get("gross", 0) for x in cl), 2)
+        ch = round(sum(x.get("charges", 0) for x in cl), 2)
+        net = round(sum(x.get("net", 0) for x in cl), 2)
+        wins = [x for x in cl if x.get("net", 0) > 0]
+        rs = []
+        for x in cl:
+            ra = x.get("risk_amount") or 0
+            rs.append(round(x.get("gross", 0) / ra, 2) if ra else None)
+        counts, states = {}, {}
+        for s, S in self.sym.items():
+            st = S.get("state") or "NOT SCANNED YET"
+            states[st] = states.get(st, 0) + 1
+            if st == "REJECTED":
+                b = self._bucket(S.get("reason"))
+                counts[b] = counts.get(b, 0) + 1
+        tips = []
+
+        def minutes(iso):
+            try:
+                d = dt.datetime.fromisoformat(iso)
+                return d.hour * 60 + d.minute
+            except (TypeError, ValueError):
+                return None
+        if n == 0 and not self.acct["open"]:
+            top = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
+            tips.append({"title": "No trade so far", "text": "Nothing passed every rule" + (": the biggest blockers were " + ", ".join(f"{k} ({v})" for k, v in top) + "." if top else ".") + " Taking no trade is a valid result for this strategy; it only trades the best 3 setups."})
+        if n:
+            scored = sorted([(x.get("score"), x, r) for x, r in zip(cl, rs) if x.get("score") is not None], key=lambda a: -a[0])
+            if len(scored) >= 2:
+                tips.append({"title": "Score against result", "text": "By score: " + ", ".join(f"{x['sym']} {sc} -> {'%+.1fR' % r if r is not None else 'n/a'} ({x['exit_reason']})" for sc, x, r in scored) + ". This is only a first look: it needs many days before it says whether higher scores really do better."})
+            fast = [x for x in cl if x.get("exit_reason") == "STOP" and minutes(x.get("opened")) is not None and minutes(x.get("closed")) is not None and minutes(x["closed"]) - minutes(x["opened"]) <= 15]
+            if fast:
+                tips.append({"title": "Quick stop-outs", "text": f"{len(fast)} trade(s) ({', '.join(x['sym'] for x in fast)}) hit the stop within 15 minutes of entry. Open their charts: if the breakout candle closed only just above the line, a stricter close rule is an idea to test over many days."})
+            late = [x for x in cl if (minutes(x.get("opened")) or 0) >= 630]
+            if late and len(late) < n:
+                ln, en_ = sum(x["net"] for x in late), sum(x["net"] for x in cl if x not in late)
+                tips.append({"title": "Late entries", "text": f"{len(late)} of {n} trade(s) were entered after 10:30 and made Rs {ln:+.0f}; the earlier ones made Rs {en_:+.0f}. If late entries keep lagging over many days, an earlier cutoff (FNO_CUTOFF) or a time stop is worth testing."})
+            elif late:
+                tips.append({"title": "Late entries", "text": f"All {n} trade(s) were entered after 10:30 (net Rs {sum(x['net'] for x in late):+.0f}). Watch whether later entries do worse over many days."})
+            if gross > 0 and ch / gross * 100 > 25:
+                tips.append({"title": "Charges", "text": f"Charges were Rs {ch:.0f}, which is {ch / gross * 100:.0f}% of the day's gross profit (Rs {gross:.0f}). Every trade pays its charges win or lose, so setups with a small target are barely worth taking."})
+            elif gross <= 0 and ch > 0:
+                tips.append({"title": "Charges", "text": f"Charges were Rs {ch:.0f} on a gross result of Rs {gross:.0f}."})
+            open_ = [x for x in cl if x.get("exit_reason") == "SQUARE-OFF"]
+            if open_:
+                tips.append({"title": "Held to square-off", "text": f"{', '.join(x['sym'] for x in open_)} reached neither stop nor target and was closed at the end of the day (net Rs {sum(x['net'] for x in open_):+.0f}). Money was tied up for hours; note how often this happens."})
+        if counts:
+            tips.append({"title": "What blocked other stocks", "text": ", ".join(f"{k}: {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])) + ". If one filter blocks nearly everything for many days, review that filter."})
+        b = self.breadth
+        mc = getattr(self, "mchg", None)
+        if b.get("locked") and mc is not None and b.get("side") in (1, -1):
+            agree = (b["side"] > 0) == (mc > 0)
+            tips.append({"title": "Market side check", "text": f"Breadth said {'BULLISH' if b['side'] > 0 else 'BEARISH'} ({b['pct_up']:g}% advancing) and NIFTY is {mc:+.2f}% so far: the side {'agreed with' if agree else 'DISAGREED with'} NIFTY's move{'' if final else ' (the day is not over)'}."})
+        elif b.get("status") in ("DATA UNAVAILABLE", "WAITING") and self.running():
+            tips.append({"title": "Market side", "text": f"Breadth was not counted ({b.get('note', '')}), so NIFTY's direction decided the side."})
+        ck = self.checks()
+        nohist = [c["sym"] for c in ck if not c["history"] or c.get("pdh") is None]
+        if ck and nohist:
+            tips.append({"title": "Data problems", "text": f"{len(nohist)} of {len(ck)} chosen stock(s) were missing candle history or yesterday's high/low ({', '.join(nohist[:6])}), so they could not trade. Fix the data before judging the strategy."})
+        tips.append({"title": "Be careful", "text": "One day and a few trades prove nothing. Do not change a rule after one day; look for the same pattern across about 20 trading days. Paper results leave out real-market slippage and missed fills."})
+        return {"final": final, "day": self.day, "trades": n, "wins": len(wins), "losses": n - len(wins), "gross": gross, "charges": ch, "net": net,
+                "avg_r": round(sum(r for r in rs if r is not None) / max(1, len([r for r in rs if r is not None])), 2) if any(r is not None for r in rs) else None,
+                "r_list": rs, "open_positions": len(self.acct["open"]), "blockers": counts, "states": states, "tips": tips,
+                "note": "Built from this runner's own paper numbers. Rejection counts only cover the time the runner stayed on."}
+
     def enter(self, sym, S):
         st = S["setup"]
         slip = lv_num(self.cfg, "LV_SLIP_BPS") / 10000.0
@@ -5206,7 +5297,7 @@ class FnoDesk(OpeningLowVol):
         v = OpeningLowVol.view(self)
         v.update(strategy="F&O desk: opening low-volume 5-minute breakout (your stocks only)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
                  universe_src=self.universe_src, sub_msg=self.sub_msg, checks=self.checks(), rules=self.rules(), universe_n=len(self.universe),
-                 breadth=self.breadth, breadth_text=self.breadth_text(), breadth_sub=self.breadth_sub, side_src=self.side_src)
+                 breadth=self.breadth, breadth_text=self.breadth_text(), breadth_sub=self.breadth_sub, side_src=self.side_src, eod=self.eod_report())
         v["settings"] = {k: (self.cfg.get(k) or d) for k, d in FNO_DEFAULTS.items()}
         v["note"] = "Paper trading of F&O-listed STOCKS (cash/intraday). Option contracts are not traded here. Big-player activity is inferred from volume and candle shape."
         return v
