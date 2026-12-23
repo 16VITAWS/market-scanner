@@ -3090,6 +3090,24 @@ def portfolio_view(app):
     add("lowvol", "5-minute low-volume breakout (default intraday)", "Intraday stocks", float(app.lv.acct.get("start") or 0), lv_nets, op,
         "profit and loss added up over all saved days; each day starts from the same capital")
 
+    fno = getattr(app, "fno", None)
+    if fno is not None:
+        fn_nets = []
+        try:
+            for fn in sorted(os.listdir(HOME)):
+                if fn.startswith("fno_") and fn.endswith(".json") and fn != "fno_%s.json" % fno.day:
+                    fn_nets += [c.get("net") for c in (json.load(open(os.path.join(HOME, fn))).get("acct") or {}).get("closed") or []]
+        except Exception:  # noqa
+            pass
+        fn_nets += [c.get("net") for c in fno.acct.get("closed") or []]
+        op = []
+        for sym, o in (fno.acct.get("open") or {}).items():
+            l = ltp(sym, None)
+            sgn = 1 if o.get("dir") == "LONG" else -1
+            op.append({"sym": sym, "dir": o.get("dir"), "qty": o["qty"], "entry": o["entry"], "ltp": l, "invested": round(o["entry"] * o["qty"], 2),
+                       "unrealized": round(sgn * (l - o["entry"]) * o["qty"], 2) if l else None})
+        add("fnodesk", "F&O desk (your stocks, 15k, max 3 trades a day)", "Intraday stocks", float(fno.acct.get("start") or 0), fn_nets, op, "profit and loss added up over all saved days")
+
     fs = getattr(app, "fs", None)
     if fs is not None:
         op = []
@@ -3142,7 +3160,7 @@ def reset_paper(app):
     moved = []
     names = [PAPER_FILE, OPT_FILE, os.path.join(HOME, "options_chain_paper.json"), os.path.join(HOME, "journal.jsonl"), os.path.join(HOME, "fibswing.json")]
     try:
-        names += [os.path.join(HOME, f) for f in os.listdir(HOME) if (f.startswith("lowvol_") or f.startswith("curve_")) and f.endswith(".json")]
+        names += [os.path.join(HOME, f) for f in os.listdir(HOME) if (f.startswith("lowvol_") or f.startswith("curve_") or f.startswith("fno_")) and f.endswith(".json")]
     except OSError:
         pass
     for fp in names:
@@ -3162,6 +3180,10 @@ def reset_paper(app):
     app.chain_tr.save() if hasattr(app.chain_tr, "save") else None
     app.lv.reset_day(now().date().isoformat())
     app.lv.save()
+    if getattr(app, "fno", None) is not None:
+        app.fno.reset_day(now().date().isoformat())
+        app.fno.smart = {}
+        app.fno.save()
     if getattr(app, "fs", None) is not None:
         capf = fs_num(app.cfg, "FS_CAPITAL")
         app.fs.s = {"start": capf, "cash": capf, "open": {}, "closed": [], "used": {}, "curve": [], "trades_today": 0, "day": app.fs.day}
@@ -3264,7 +3286,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app), "fibswing": app.fs.view(),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app), "fibswing": app.fs.view(), "fnodesk": app.fno.view(),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3327,8 +3349,8 @@ class QuietServer(ThreadingHTTPServer):
 
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
-PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/api/ping", "/api/fib_backtest", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/orders/cancel_all", "/live/revoke")
+PORTAL_PATHS = ("/api/state", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3407,6 +3429,14 @@ def make_handler(app):
                     out = {"ok": False, "reason": "backtest failed: " + scrub(e, app.cfg)}
                 b = json.dumps(out, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
+            elif self.path.split("?")[0] == "/api/fno_chart":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    out = fno_chart_json(app, (qs.get("sym") or [""])[0])
+                except Exception as e:  # noqa
+                    out = {"ok": False, "reason": "chart failed: " + scrub(e, app.cfg)}
+                b = json.dumps(out, default=str).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
             elif self.path.split("?")[0] == "/api/ping":                 # tiny and instant: lets the portal tell "runner closed" from "slow network"
                 b = json.dumps({"ok": True, "t": time.time(), "feed": (app.feed.health() if app.feed else {"state": "NOT STARTED"})}, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
@@ -3457,10 +3487,10 @@ def make_handler(app):
                 self.send_error(403); return                # the portal can only stop/pause/resume and close PAPER positions - never buy
             pause_file = os.path.join(os.path.dirname(KILL_FILE), "PAUSED")
             body = {}
-            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset"):
+            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop"):
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
-                    body = json.loads(self.rfile.read(min(n, 2000)).decode("utf-8", "ignore") or "{}")
+                    body = json.loads(self.rfile.read(min(n, 4000)).decode("utf-8", "ignore") or "{}")
                 except ValueError:
                     body = {}
             tf = getattr(getattr(app, "safety", None), "twofa", None)
@@ -3511,6 +3541,13 @@ def make_handler(app):
                     app.journal.add("LIVE_ENABLED", msg, mode="LIVE", source="user")
                 b = json.dumps({"ok": ok, "msg": msg}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+            if self.path in ("/fno/select", "/fno/start", "/fno/stop"):
+                try:
+                    res = app.fno.command(self.path, body)
+                except Exception as e:  # noqa
+                    res = {"ok": False, "msg": "failed: " + scrub(e, app.cfg)}
+                b = json.dumps(res, default=str).encode()
+                self.send_response(200 if res.get("ok") else 400); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
             if self.path == "/paper/reset":
                 ok = isinstance(body, dict) and str(body.get("confirm") or "").strip().upper() == PAPER_RESET_PHRASE
                 try:
@@ -4653,6 +4690,404 @@ def fib_backtest_json(app, sym, tf):
             "note": "past results on real candles; costs and slippage included; not a promise about the future", **r}
 
 
+# ------------------------------------------------------------------ F&O desk (PAPER only): you choose the F&O stocks, press Start, it trades the 5-minute low-volume breakout
+# with a small account (default Rs 15,000), at most 3 trades a day, a tight stop and a 1:3 target. Every decision is explained and drawn on the chart.
+# It reuses OpeningLowVol's candle/volume/market-direction rules, then adds: ranking of simultaneous setups (only the best are taken), a quality score,
+# a big-player activity read (volume and candle shape - inferred, the exchange does not publish who buys), VWAP, a charges-vs-profit check and a daily loss limit.
+FNO_FALLBACK = ("ABB,ABCAPITAL,ABFRL,ACC,ADANIENSOL,ADANIENT,ADANIGREEN,ADANIPORTS,ALKEM,AMBUJACEM,ANGELONE,APLAPOLLO,APOLLOHOSP,ASHOKLEY,ASIANPAINT,ASTRAL,AUBANK,"
+                "AUROPHARMA,AXISBANK,BAJAJ-AUTO,BAJAJFINSV,BAJFINANCE,BANDHANBNK,BANKBARODA,BANKINDIA,BDL,BEL,BHARATFORG,BHARTIARTL,BHEL,BIOCON,BOSCHLTD,BPCL,BRITANNIA,BSE,"
+                "CANBK,CDSL,CESC,CGPOWER,CHOLAFIN,CIPLA,COALINDIA,COFORGE,COLPAL,CONCOR,CROMPTON,CUMMINSIND,DABUR,DALBHARAT,DELHIVERY,DIVISLAB,DIXON,DLF,DMART,DRREDDY,"
+                "EICHERMOT,ETERNAL,EXIDEIND,FEDERALBNK,GAIL,GLENMARK,GMRAIRPORT,GODREJCP,GODREJPROP,GRASIM,HAL,HAVELLS,HCLTECH,HDFCAMC,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,"
+                "HINDPETRO,HINDUNILVR,HINDZINC,HUDCO,ICICIBANK,ICICIGI,ICICIPRULI,IDEA,IDFCFIRSTB,IEX,IGL,INDHOTEL,INDIGO,INDUSINDBK,INDUSTOWER,INFY,IOC,IRCTC,IREDA,IRFC,ITC,"
+                "JINDALSTEL,JIOFIN,JSWENERGY,JSWSTEEL,JUBLFOOD,KALYANKJIL,KEI,KOTAKBANK,KPITTECH,LAURUSLABS,LICHSGFIN,LICI,LODHA,LT,LTF,LTIM,LUPIN,M&M,M&MFIN,MANAPPURAM,"
+                "MANKIND,MARICO,MARUTI,MAXHEALTH,MAZDOCK,MCX,MFSL,MOTHERSON,MPHASIS,MUTHOOTFIN,NATIONALUM,NAUKRI,NBCC,NCC,NESTLEIND,NHPC,NMDC,NTPC,NYKAA,OBEROIRLTY,OFSS,OIL,"
+                "ONGC,PAGEIND,PATANJALI,PAYTM,PERSISTENT,PETRONET,PFC,PHOENIXLTD,PIDILITIND,PIIND,PNB,PNBHOUSING,POLICYBZR,POLYCAB,POWERGRID,PRESTIGE,RBLBANK,RECLTD,RELIANCE,"
+                "RVNL,SAIL,SBICARD,SBILIFE,SBIN,SHREECEM,SHRIRAMFIN,SIEMENS,SONACOMS,SRF,SUNPHARMA,SUPREMEIND,SUZLON,SYNGENE,TATACONSUM,TATAELXSI,TATAMOTORS,TATAPOWER,"
+                "TATASTEEL,TATATECH,TCS,TECHM,TIINDIA,TITAN,TORNTPHARM,TORNTPOWER,TRENT,TVSMOTOR,ULTRACEMCO,UNIONBANK,UNITDSPR,UNOMINDA,UPL,VBL,VEDL,VOLTAS,WIPRO,YESBANK,ZYDUSLIFE").split(",")
+FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "2", "FNO_RR": "3", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
+                "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25"}
+
+
+def fno_num(cfg, k):
+    try:
+        return float((cfg or {}).get(k) or FNO_DEFAULTS[k])
+    except ValueError:
+        return float(FNO_DEFAULTS[k])
+
+
+def fno_master_stocks(http):
+    """{underlying: lot size} of every stock that has a futures contract in Shoonya's NFO master (= the exchange's current F&O stock list)."""
+    import io, zipfile, csv
+    r = http.get(SH_NFO, timeout=120)
+    r.raise_for_status()
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    out = {}
+    for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")):
+        g = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        if g.get("instrument") == "FUTSTK" and g.get("symbol"):
+            try:
+                out.setdefault(g["symbol"], int(float(g.get("lotsize") or 0)))
+            except ValueError:
+                out.setdefault(g["symbol"], 0)
+    return out
+
+
+def fno_vwap(cs):
+    """Running VWAP of today's COMPLETED 5-minute candles (typical price x volume). None while no volume is known."""
+    pv = vv = 0.0
+    out = []
+    for c in cs:
+        if not c.get("vmiss") and c["v"] > 0:
+            pv += (c["h"] + c["l"] + c["c"]) / 3.0 * c["v"]
+            vv += c["v"]
+        out.append(round(pv / vv, 2) if vv else None)
+    return out
+
+
+def fno_smart_money(cs, last_n=6):
+    """Big-player footprints read from completed 5-minute candles (volume vs the previous 12 candles, range, where the candle closed, wicks).
+    INFERRED, not observed: the exchange does not publish who is buying. Returns {events, bias BUY/SELL/NEUTRAL, suspicious, text}."""
+    ev = []
+    for i in range(5, len(cs)):
+        c = cs[i]
+        prev = [x for x in cs[max(0, i - 12):i] if not x.get("vmiss") and x["v"] > 0]
+        if c.get("vmiss") or len(prev) < 4:
+            continue
+        av = sum(x["v"] for x in prev) / len(prev)
+        ar = sum(x["h"] - x["l"] for x in prev) / len(prev)
+        rng = c["h"] - c["l"]
+        if av <= 0 or rng <= 0 or ar <= 0:
+            continue
+        ratio = c["v"] / av
+        if ratio < 2.5:
+            continue
+        cp = (c["c"] - c["l"]) / rng
+        up_wick = (c["h"] - max(c["o"], c["c"])) / rng
+        dn_wick = (min(c["o"], c["c"]) - c["l"]) / rng
+        hm = dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M")
+        w = min(ratio, 5.0) / 2.5
+        if rng >= 1.0 * ar and cp >= 0.7 and c["c"] > c["o"]:
+            e = ("AGGRESSIVE BUYING", "BUY", w, f"{ratio:.1f}x normal volume, wide candle closing near its high: buyers are paying up")
+        elif rng >= 1.0 * ar and cp <= 0.3 and c["c"] < c["o"]:
+            e = ("AGGRESSIVE SELLING", "SELL", -w, f"{ratio:.1f}x normal volume, wide candle closing near its low: sellers are hitting bids")
+        elif rng <= 0.7 * ar:
+            side = "BUY" if cp > 0.55 else "SELL" if cp < 0.45 else "NEUTRAL"
+            e = ("ABSORPTION", side, (w * 0.6 if side == "BUY" else -w * 0.6 if side == "SELL" else 0.0),
+                 f"{ratio:.1f}x normal volume but the price barely moved: a large player is quietly absorbing the other side" + (" (closed firm)" if side == "BUY" else " (closed weak)" if side == "SELL" else ""))
+        elif up_wick >= 0.5 and c["c"] < c["h"]:
+            e = ("REJECTION AT HIGH", "SELL", -w * 0.8, f"{ratio:.1f}x normal volume and a long upper wick: buyers were trapped at the high")
+        elif dn_wick >= 0.5:
+            e = ("REJECTION AT LOW", "BUY", w * 0.8, f"{ratio:.1f}x normal volume and a long lower wick: sellers were trapped at the low (stop-hunt reversed)")
+        else:
+            continue
+        ev.append({"t": c["t"], "hm": hm, "kind": e[0], "side": e[1], "ratio": round(ratio, 1), "w": round(e[2], 2), "note": e[3]})
+    recent = ev[-last_n:] if ev else []
+    last_t = cs[-1]["t"] if cs else 0
+    recent = [x for x in recent if x["t"] >= last_t - 300 * last_n]
+    net = sum(x["w"] for x in recent)
+    bias = "BUY" if net >= 1.0 else "SELL" if net <= -1.0 else "NEUTRAL"
+    susp = any(x["ratio"] >= 3.0 for x in recent)
+    text = {"BUY": "big buying pressure in the last 30 minutes", "SELL": "big selling pressure in the last 30 minutes", "NEUTRAL": "no clear big-player direction in the last 30 minutes"}[bias]
+    if susp:
+        text += " - unusual volume spike (3x or more) detected"
+    return {"events": ev[-30:], "bias": bias, "suspicious": susp, "net": round(net, 2), "text": text}
+
+
+class FnoDesk(OpeningLowVol):
+    """PAPER account for the F&O stocks YOU choose. No connection to any broker order function."""
+
+    def __init__(self, cfg, book, charges, broker, app=None):
+        c = dict(cfg or {})
+        for lk, fk in (("LV_CAPITAL", "FNO_CAPITAL"), ("LV_MAX_TRADES", "FNO_MAX_TRADES"), ("LV_RR", "FNO_RR"), ("LV_RISK_PCT", "FNO_RISK_PCT"),
+                       ("LV_MAX_RISK_PCT", "FNO_MAX_STOP_PCT"), ("LV_CUTOFF", "FNO_CUTOFF"), ("LV_MAX_POS", "FNO_MAX_POS")):
+            c[lk] = str(c.get(fk) or FNO_DEFAULTS[fk])
+        self.sel_path = os.path.join(HOME, "fnosel.json")
+        self.universe, self.lots, self.universe_src, self.universe_day = list(FNO_FALLBACK), {}, "built-in list (not yet checked against the exchange)", None
+        self.selected, self.started_day, self.sub_msg, self.sub_missing, self.smart = [], None, "", [], {}
+        super().__init__(c, book, charges, broker, app)
+        try:
+            d = json.load(open(self.sel_path))
+            self.selected = [s for s in d.get("symbols") or [] if isinstance(s, str)][:int(fno_num(self.cfg, "FNO_MAX_PICKS"))]
+            self.started_day = d.get("started_day")
+        except Exception:  # noqa
+            pass
+
+    def path(self):
+        return os.path.join(HOME, f"fno_{self.day}.json")
+
+    def save_sel(self):
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            json.dump({"symbols": self.selected, "started_day": self.started_day}, open(self.sel_path, "w"))
+        except OSError:
+            pass
+
+    def running(self):
+        return self.started_day == now().date().isoformat()
+
+    def refresh_universe(self, http):
+        """Once a day: the real current F&O stock list from the exchange master (falls back to the built-in list)."""
+        today = now().date().isoformat()
+        if self.universe_day == today:
+            return
+        self.universe_day = today
+        try:
+            m = fno_master_stocks(http)
+            if len(m) >= 100:
+                self.universe, self.lots, self.universe_src = sorted(m), m, f"Shoonya NFO master {today} ({len(m)} stocks)"
+        except Exception as e:  # noqa
+            self.errors.append(f"F&O list: {scrub(e, self.cfg)}"[:200])
+
+    def watch_syms(self):
+        return list(dict.fromkeys(self.selected + list(self.acct["open"])))
+
+    # ---- commands from the portal / local screen (paper only)
+    def command(self, path, body):
+        body = body if isinstance(body, dict) else {}
+        if path == "/fno/select":
+            want = []
+            for s in body.get("symbols") or []:
+                s = str(s).strip().upper()
+                if s and s not in want:
+                    want.append(s)
+            bad = [s for s in want if s not in self.universe]
+            if bad:
+                return {"ok": False, "msg": "not in the F&O list: " + ", ".join(bad[:8])}
+            mx = int(fno_num(self.cfg, "FNO_MAX_PICKS"))
+            if len(want) > mx:
+                return {"ok": False, "msg": f"choose at most {mx} stocks (Shoonya limits how fast history can be loaded)"}
+            keep = [s for s in self.acct["open"] if s not in want]       # a stock with an open paper position can not be dropped
+            self.selected = (want + keep)[:max(mx, len(want) + len(keep))]
+            for s in list(self.sym):
+                if s not in self.selected:
+                    self.sym.pop(s, None)
+            self.save_sel()
+            threading.Thread(target=self.subscribe, daemon=True).start()
+            return {"ok": True, "selected": self.selected, "msg": f"{len(self.selected)} stock(s) selected" + (f" ({', '.join(keep)} kept: open position)" if keep else "")}
+        if path == "/fno/start":
+            if not self.selected:
+                return {"ok": False, "msg": "choose at least one stock first"}
+            self.started_day = now().date().isoformat()
+            self.save_sel()
+            if self.app:
+                self.app.journal.add("FNO_START", f"F&O desk started (paper) on {len(self.selected)} stock(s)", source="user")
+            return {"ok": True, "msg": "started for today - it trades paper money only, and must be started again each day"}
+        if path == "/fno/stop":
+            self.started_day = None
+            self.save_sel()
+            return {"ok": True, "msg": "stopped - no new entries; open paper positions are still managed"}
+        return {"ok": False, "msg": "unknown command"}
+
+    def subscribe(self):
+        """Adds the chosen stocks to the live Shoonya feed without reconnecting."""
+        app = self.app
+        if not app or app.broker != "SHOONYA" or not getattr(app, "feed", None):
+            self.sub_msg = "live feed is not Shoonya - cannot add stocks"
+            return
+        try:
+            toks = sh_symbol_tokens(app.req, self.watch_syms())
+        except Exception as e:  # noqa
+            self.sub_msg = "could not read Shoonya's symbol list: " + scrub(e, self.cfg)
+            return
+        have = set(app.tokens.values())
+        more = {tok: s for s, tok in toks.items() if tok and s not in have}
+        self.sub_missing = [s for s in self.watch_syms() if not toks.get(s)]
+        if more:
+            if hasattr(app.feed, "add_tokens"):
+                app.feed.add_tokens(more)
+            app.tokens.update(more)
+        self.sub_msg = f"subscribed {len(more)} new, {len(toks) - len(more)} already on the feed" + (f"; not found on Shoonya: {', '.join(self.sub_missing)}" if self.sub_missing else "")
+
+    # ---- decisions
+    def smart_for(self, sym):
+        cs = [c for c in self.candles5(sym) if c["t"] + 300 <= time.time()]
+        s = fno_smart_money(cs)
+        self.smart[sym] = s
+        return s
+
+    def score_setup(self, sym, S, mdir, mchg):
+        st = S["setup"]
+        long_ = st["side"] == "CALL"
+        q = self.book.get(sym)
+        px = q.get("p")
+        sch = (q["p"] / q["pc"] - 1) * 100 if q.get("p") and q.get("pc") else None
+        risk_pct = st["risk"] / st["entry"] * 100
+        mean_v = S.get("obs_mean_vol") or 1
+        vr = st["confirm_vol"] / max(1, mean_v)
+        cs = [c for c in self.candles5(sym) if c["t"] + 300 <= time.time()]
+        vw = (fno_vwap(cs) or [None])[-1]
+        sm = self.smart_for(sym)
+        want = "BUY" if long_ else "SELL"
+        parts = {"base rules passed": 20,
+                 "volume expansion": max(0, min(25, round((vr - 1) / 2 * 25))),
+                 "tight stop": max(0, min(20, round((fno_num(self.cfg, "FNO_MAX_STOP_PCT") - risk_pct) / 0.6 * 20))),
+                 "stronger/weaker than NIFTY": max(0, min(20, round(abs(sch - mchg) / 1.0 * 20))) if sch is not None and mchg is not None else 0,
+                 "price on the right side of VWAP": 15 if vw and px and ((long_ and px > vw) or (not long_ and px < vw)) else 0,
+                 "big players agree": 20 if sm["bias"] == want else (-15 if sm["bias"] not in ("NEUTRAL", want) else 0)}
+        score = max(0, min(100, sum(parts.values())))
+        S["score"], S["score_parts"], S["smart"] = score, parts, {"bias": sm["bias"], "text": sm["text"], "suspicious": sm["suspicious"]}
+        if risk_pct < fno_num(self.cfg, "FNO_MIN_STOP_PCT"):
+            S.update(state="REJECTED", reason=f"stop is only {risk_pct:.2f}% away - normal 5-minute noise and charges would take it (minimum {fno_num(self.cfg, 'FNO_MIN_STOP_PCT')}%)")
+            return
+        if sm["bias"] not in ("NEUTRAL", want) and sm["suspicious"]:
+            S.update(state="REJECTED", reason=f"big players are moving the OTHER way ({sm['text']}) - a likely trap for {'buyers' if long_ else 'sellers'}")
+            return
+        c = next((x for x in cs if x["t"] == st["confirm_t"]), None)
+        hm = dt.datetime.fromtimestamp(st["confirm_t"], IST).strftime("%H:%M")
+        ref = S.get("ref") or {}
+        why = [f"Reference candle {dt.datetime.fromtimestamp(ref.get('t', 0), IST).strftime('%H:%M')}: the quietest of the first three 5-minute candles (volume {ref.get('v', 0):,}), range {ref.get('l', 0):.2f} - {ref.get('h', 0):.2f}.",
+               f"The {hm} candle CLOSED {'above' if long_ else 'below'} it" + (f" at {c['c']:.2f}" if c else "") + f" on {vr:.1f}x the opening average volume - a real break, not a wick.",
+               f"NIFTY is {'bullish' if mdir == 1 else 'bearish'} ({mchg:+.2f}%) and this stock is {'stronger' if long_ else 'weaker'} ({sch:+.2f}%)." if sch is not None and mchg is not None else "Market direction agrees.",
+               (f"Price {px:.2f} is {'above' if long_ else 'below'} VWAP {vw:.2f}." if vw and px and parts["price on the right side of VWAP"] else (f"Price is on the wrong side of VWAP {vw:.2f} (no points)." if vw else "VWAP unavailable (no volume yet).")),
+               f"Big-player read: {sm['text']}.",
+               f"Stop = the reference candle's opposite end ({st['stop']:.2f}, only {risk_pct:.2f}% away); target 1:{fno_num(self.cfg, 'FNO_RR'):g} = {st['entry'] + (1 if long_ else -1) * st['risk'] * fno_num(self.cfg, 'FNO_RR'):.2f}.",
+               f"Quality score {score}/100 (needs {fno_num(self.cfg, 'FNO_MIN_SCORE'):g}): " + ", ".join(f"{k} {v:+d}" for k, v in parts.items()) + "."]
+        S["why"] = why
+
+    def enter(self, sym, S):
+        st = S["setup"]
+        slip = lv_num(self.cfg, "LV_SLIP_BPS") / 10000.0
+        long_ = st["side"] == "CALL"
+        px = st["entry"] * (1 + slip if long_ else 1 - slip)
+        risk = abs(px - st["stop"])
+        start = self.acct["start"]
+        lev = fno_num(self.cfg, "FNO_LEVERAGE")
+        used = sum(o["entry"] * o["qty"] for o in self.acct["open"].values())
+        free = max(0.0, start * lev * 0.95 - used)
+        q_risk = int(start * lv_num(self.cfg, "LV_RISK_PCT") / 100.0 // risk) if risk > 0 else 0
+        q_cap = int(free // px)
+        qty = min(q_risk, q_cap)
+        if qty < 1:
+            S.update(state="REJECTED", reason=f"cannot afford even 1 share with the free {'margin' if lev > 1 else 'money'} (Rs {free:,.0f}) at {px:.2f}" if q_cap < 1 else "position size is 0 at the allowed risk")
+            return
+        rr = lv_num(self.cfg, "LV_RR")
+        tgt = px + (risk * rr if long_ else -risk * rr)
+        fee = self.cost("BUY" if long_ else "SELL", px, qty)
+        rt = fee + self.cost("SELL" if long_ else "BUY", tgt, qty)
+        reward = risk * rr * qty
+        if reward > 0 and rt / reward * 100 > fno_num(self.cfg, "FNO_MAX_COST_PCT"):
+            S.update(state="REJECTED", reason=f"charges (about Rs {rt:.0f}) would eat {rt / reward * 100:.0f}% of the Rs {reward:.0f} target profit - not worth it at this size")
+            return
+        self.acct["cash"] += (-px * qty if long_ else px * qty) - fee
+        why = list(S.get("why") or []) + [f"Size: allowed risk Rs {start * lv_num(self.cfg, 'LV_RISK_PCT') / 100:.0f}, stop distance {risk:.2f}/share -> {q_risk} by risk, {q_cap} by free {'margin' if lev > 1 else 'money'} -> bought {qty}. If stopped you lose about Rs {risk * qty:.0f}; at the target you make about Rs {reward:.0f} (before charges Rs {rt:.0f})."]
+        self.acct["open"][sym] = {"sym": sym, "side": st["side"], "dir": "LONG" if long_ else "SHORT", "qty": qty, "entry": round(px, 2), "stop": st["stop"], "target": round(tgt, 2),
+                                  "targets": st["t"], "rr": rr, "risk_amount": round(risk * qty, 2), "reward_amount": round(reward, 2), "entry_fee": fee, "score": S.get("score"),
+                                  "opened": now().isoformat(timespec="seconds"), "reason": S["reason"], "why": why}
+        self.acct["trades_today"] += 1
+        S["taken"] = True
+        S.update(state="IN TRADE", reason=f"paper {'long' if long_ else 'short'} {qty} @ {px:.2f}, stop {st['stop']:.2f}, target {tgt:.2f}")
+        self.save()
+
+    def step(self, market="OPEN"):
+        t = now()
+        if t.date().isoformat() != self.day:
+            self.reset_day(t.date().isoformat())
+        ts = time.time()
+        if market != "OPEN" or t.weekday() >= 5:
+            self.last_scan = {"at": t.strftime("%H:%M:%S"), "note": f"market {market} - idle"}
+            return
+        mins = t.hour * 60 + t.minute
+        for sym in list(self.acct["open"]):
+            q = self.book.get(sym)
+            if q.get("p") and q.get("src") in LIVE_SRC:
+                self.manage(sym, q["p"], ts_exit=mins >= lv_hm(self.cfg, "LV_SQUAREOFF"))
+        if ts - getattr(self, "_last", 0) < 2:
+            return
+        self._last = ts
+        mdir, mchg = self.market_dir()
+        self.mdir, self.mchg = mdir, mchg
+        setups, n = [], 0
+        for sym in self.watch_syms():
+            try:
+                S = self.scan_symbol(sym, mdir, mchg, ts)
+                n += 1
+                if S.get("state") == "SETUP" and sym not in self.acct["open"]:
+                    self.score_setup(sym, S, mdir, mchg)
+                    if S.get("state") == "SETUP":
+                        setups.append((S.get("score", 0), sym, S))
+                elif S.get("state") in ("WATCHING", "OBSERVING", "NO SETUP", "TRADED"):
+                    self.smart_for(sym)
+            except Exception as e:  # noqa
+                self.errors.append(f"{sym}: {e}"[:200])
+        today_net = sum(x["net"] for x in self.acct["closed"])
+        for score, sym, S in sorted(setups, key=lambda x: -x[0]):               # best setup first: only the strongest use the 3 daily trades
+            if not self.running():
+                S.update(state="SETUP", reason=S["reason"].split(" | ")[0] + " | algo is NOT started - press Start to let it trade")
+            elif today_net <= -self.acct["start"] * fno_num(self.cfg, "FNO_MAX_DAILY_LOSS_PCT") / 100.0:
+                S.update(state="REJECTED", reason="daily loss limit reached - no more trades today")
+            elif self.acct["trades_today"] >= lv_num(self.cfg, "LV_MAX_TRADES"):
+                S.update(state="REJECTED", reason=f"already took the {int(lv_num(self.cfg, 'LV_MAX_TRADES'))} trades allowed today")
+            elif len(self.acct["open"]) >= lv_num(self.cfg, "LV_MAX_POS"):
+                S.update(state="REJECTED", reason="max open positions reached")
+            elif mins >= lv_hm(self.cfg, "LV_CUTOFF"):
+                S.update(state="REJECTED", reason="after the entry cutoff")
+            elif score < fno_num(self.cfg, "FNO_MIN_SCORE"):
+                S.update(state="REJECTED", reason=f"quality score {score} is below the {fno_num(self.cfg, 'FNO_MIN_SCORE'):g} needed - only the very best setups are traded")
+            elif not self.live_ok(sym):
+                S.update(state="WAITING", reason="setup valid but the price is not live/fresh - entry refused")
+            else:
+                self.enter(sym, S)
+        self.last_scan = {"at": t.strftime("%H:%M:%S"), "scanned": n, "market_dir": mdir, "nifty_chg": round(mchg, 3) if mchg is not None else None, "setups": len(setups)}
+
+    def checks(self):
+        """Plain-language proof that it is working, per stock."""
+        out = []
+        for s in self.watch_syms():
+            q = self.book.get(s)
+            age = round(time.time() - q["recv"], 1) if q.get("recv") else None
+            n5 = (self.sym.get(s) or {}).get("candles_seen")
+            out.append({"sym": s, "price": q.get("p"), "live": q.get("src") in LIVE_SRC, "tick_age_s": age, "history": s in self.hist, "candles5": n5,
+                        "subscribed": s not in self.sub_missing})
+        return out
+
+    def view(self):
+        rows = []
+        for s in self.watch_syms():
+            S = self.sym.get(s) or {}
+            sm = self.smart.get(s) or {}
+            rows.append({"sym": s, "state": S.get("state") or "NOT SCANNED YET", "reason": S.get("reason") or "waiting for the first scan", "score": S.get("score"), "setup": S.get("setup"),
+                         "ref": S.get("ref"), "bias": sm.get("bias"), "smart_text": sm.get("text"), "suspicious": sm.get("suspicious"), "rejected": S.get("rejected"), "lot": self.lots.get(s)})
+        v = OpeningLowVol.view(self)
+        v.update(strategy="F&O desk: opening low-volume 5-minute breakout (your stocks only)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
+                 universe_src=self.universe_src, sub_msg=self.sub_msg, checks=self.checks(), rules=self.rules(), universe_n=len(self.universe))
+        v["settings"] = {k: (self.cfg.get(k) or d) for k, d in FNO_DEFAULTS.items()}
+        v["note"] = "Paper trading of F&O-listed STOCKS (cash/intraday). Option contracts are not traded here. Big-player activity is inferred from volume and candle shape."
+        return v
+
+    def rules(self):
+        c = self.cfg
+        return [f"Capital Rs {fno_num(c, 'FNO_CAPITAL'):,.0f} (paper) - never more; leverage x{fno_num(c, 'FNO_LEVERAGE'):g}",
+                f"At most {int(fno_num(c, 'FNO_MAX_TRADES'))} trades a day, {int(fno_num(c, 'FNO_MAX_POS'))} open at once; only setups scoring {fno_num(c, 'FNO_MIN_SCORE'):g}/100 or more",
+                f"Small stop: at most {fno_num(c, 'FNO_MAX_STOP_PCT'):g}% from entry (and not under {fno_num(c, 'FNO_MIN_STOP_PCT'):g}%, which is just noise)",
+                f"Big target: 1:{fno_num(c, 'FNO_RR'):g} (you risk 1 to make {fno_num(c, 'FNO_RR'):g})",
+                f"Risk per trade {fno_num(c, 'FNO_RISK_PCT'):g}% of capital (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_RISK_PCT') / 100:,.0f}); daily loss limit {fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT'):g}% (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT') / 100:,.0f})",
+                f"5-minute strategy: first 3 candles observe; quietest = reference; a candle must CLOSE beyond it with volume, in NIFTY's direction; entries until {self.cfg.get('LV_CUTOFF')}",
+                f"Skipped if charges would eat more than {fno_num(c, 'FNO_MAX_COST_PCT'):g}% of the target profit, or if big players move the other way",
+                "Square-off 15:15. Paper only: no real order can be sent from here."]
+
+
+def fno_chart_json(app, sym):
+    """Everything the chart needs in one answer: completed 5-minute candles, VWAP, reference candle, plan (entry/stop/target), your paper trades, big-player events, the reasons."""
+    d = app.fno
+    sym = (sym or "").upper()
+    cs = [c for c in d.candles5(sym) if c["t"] + 300 <= time.time()]
+    S = d.sym.get(sym) or {}
+    sm = fno_smart_money(cs)
+    pos = d.acct["open"].get(sym)
+    toep = lambda iso: int(dt.datetime.fromisoformat(iso).replace(tzinfo=IST).timestamp()) if iso else None
+    trades = []
+    for t in d.acct["closed"]:
+        if t["sym"] == sym:
+            trades.append({**{k: t[k] for k in ("dir", "qty", "entry", "exit", "exit_reason", "net", "stop", "target")}, "opened_t": toep(t.get("opened")), "closed_t": toep(t.get("closed"))})
+    q = d.book.get(sym)
+    return {"sym": sym, "n": len(cs), "day": d.day, "candles": [{"t": c["t"], "hm": dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M"), "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": c["v"], "vmiss": c["vmiss"]} for c in cs],
+            "vwap": fno_vwap(cs), "ref": S.get("ref"), "state": S.get("state"), "reason": S.get("reason"), "score": S.get("score"), "score_parts": S.get("score_parts"), "why": S.get("why") or (pos or {}).get("why"),
+            "rejected": S.get("rejected"), "setup": S.get("setup"), "position": ({**pos, "opened_t": toep(pos.get("opened"))} if pos else None), "trades": trades, "smart": sm,
+            "quote": {"p": q.get("p"), "pc": q.get("pc"), "age_s": round(time.time() - q["recv"], 1) if q.get("recv") else None, "live": q.get("src") in LIVE_SRC},
+            "running": d.running(), "rules": d.rules(), "note": "Big-player events are inferred from volume and candle shape, not from exchange data about who traded."}
+
+
+
 class App:
     def __init__(self, cfg):
         import requests
@@ -4686,12 +5121,28 @@ class App:
         self.chain_tr = ChainTrader(cfg, self.book, self.notify, journal=self.journal)
         self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
         self.fs = FibSwing(cfg, self.book, self.charges, self.broker, app=self)
+        self.fno = FnoDesk(cfg, self.book, self.charges, self.broker, app=self)
         self.trader.defer = self.lv.priority_for
         self.bn = BinanceLink()
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
         self._chain_lock = threading.Lock()
+
+    def _fno_loop(self):
+        """F&O desk: the real F&O stock list once a day, subscription of the chosen stocks, and their opening-candle history."""
+        subscribed = None
+        while True:
+            try:
+                self.fno.refresh_universe(self.req)
+                w = tuple(self.fno.watch_syms())
+                if w and w != subscribed and self.feed and getattr(self.feed, "state", "") == "LIVE":
+                    self.fno.subscribe(); subscribed = w
+                if self.market == "OPEN" and self.sh_auth and self.sh_auth.session and self.feed and getattr(self.feed, "state", "") == "LIVE":
+                    self.fno.backfill(self.fno.watch_syms())
+            except Exception as e:  # noqa
+                self.fno.errors.append(f"loop: {scrub(e, self.cfg)}"[:200])
+            time.sleep(30)
 
     def _fs_history_loop(self):
         """Loads the multi-day 1-minute history the Fibonacci strategy needs (EMA200). Only while logged in and the feed is LIVE; every 10 minutes at most."""
@@ -4936,7 +5387,8 @@ class App:
         extra = [s.strip().upper() for s in (self.cfg.get("WATCH") or "").split(",") if s.strip()]
         sig = [b["symbol"] for b in self.trader.signals["buys"]] + list(self.trader.signals["sells"])
         lvu = NIFTY50.split(",") if (self.cfg.get("LV_UNIVERSE") or "NIFTY50").upper() != "OFF" else []     # symbols the low-volume strategy scans
-        self.watch = list(dict.fromkeys(["NIFTY", "BANKNIFTY"] + list(self.paper.s["pos"]) + sig + extra + lvu))[:200]
+        fno = self.fno.watch_syms() if getattr(self, "fno", None) else []
+        self.watch = list(dict.fromkeys(["NIFTY", "BANKNIFTY"] + list(self.paper.s["pos"]) + fno + sig + extra + lvu))[:200]
         self.tokens = {}
         if self.broker == "SHOONYA":
             for s, tok in sh_symbol_tokens(self.req, self.watch).items():
@@ -5004,6 +5456,7 @@ class App:
                 self.trader.log("start", f"{self.broker}: connecting to {len(self.tokens)} symbols in {self.trader.mode()} mode")
         threading.Thread(target=self._lv_backfill_loop, daemon=True).start()
         threading.Thread(target=self._fs_history_loop, daemon=True).start()
+        threading.Thread(target=self._fno_loop, daemon=True).start()
         seen = {}
         last_portal = time.time()
         ver, last_slow, last_orders = -1, 0.0, 0.0
@@ -5043,6 +5496,10 @@ class App:
                 self.fs.step(self.market)
             except Exception as e:  # noqa
                 self.fs.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
+            try:
+                self.fno.step(self.market)
+            except Exception as e:  # noqa
+                self.fno.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
             for s, q in self.book.snapshot().items():                     # act on every symbol that ticked since last pass
                 if q.get("recv") != seen.get(s):
                     seen[s] = q.get("recv")
