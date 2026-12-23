@@ -298,3 +298,45 @@ def test_chart_and_view_carry_breadth_and_levels(tmp_path, monkeypatch):
     v = d.view()
     assert v["breadth"]["locked"] and v["side_src"] == "breadth" and v["checks"][0]["pdh"] == 100.0
     assert any("yesterday's high" in r for r in v["rules"])
+
+
+def test_end_of_day_report_is_built_from_real_paper_numbers(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.command("/fno/select", {"symbols": ["AAA"]}); d.command("/fno/start", {}); d.step("OPEN")
+    o = dict(d.acct["open"]["AAA"])
+    r0 = d.eod_report()
+    assert r0["trades"] == 0 and r0["open_positions"] == 1 and r0["final"] is False
+    d.manage("AAA", o["stop"] - 0.01)
+    r = d.eod_report()
+    assert r["trades"] == 1 and r["losses"] == 1 and r["wins"] == 0 and r["net"] < 0 and r["r_list"][0] is not None and r["r_list"][0] < 0
+    titles = [x["title"] for x in r["tips"]]
+    assert "Be careful" in titles
+    assert r["tips"][-1]["title"] == "Be careful" and "20 trading days" in r["tips"][-1]["text"]
+    assert d.acct["closed"][-1]["score"] >= 65                                             # the setup score is kept on the closed trade
+    assert d.view()["eod"]["trades"] == 1
+
+
+def test_end_of_day_report_with_no_trade_names_the_blockers(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch, cfg={"FNO_MIN_SCORE": "99"})
+    d.selected, d.started_day = ["AAA"], DAY
+    d.step("OPEN")
+    r = d.eod_report()
+    assert r["trades"] == 0 and r["blockers"] == {"quality score under the minimum": 1}
+    assert r["tips"][0]["title"] == "No trade so far" and "quality score under the minimum (1)" in r["tips"][0]["text"] and "valid result" in r["tips"][0]["text"]
+
+
+def test_end_of_day_tips_cover_late_entries_charges_and_data_problems(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    mk = lambda sym, op, cl_, net, gross, ch, score, reason: {"sym": sym, "dir": "LONG", "qty": 10, "entry": 100, "exit": 101, "exit_reason": reason, "opened": f"{DAY}T{op}:00", "closed": f"{DAY}T{cl_}:00",
+                                                              "gross": gross, "charges": ch, "net": net, "risk_amount": 50, "score": score}
+    d.acct["closed"] = [mk("EARLY", "10:00", "10:40", 120, 150, 30, 90, "TARGET"), mk("LATE", "10:50", "10:58", -80, -50, 30, 70, "STOP"), mk("HELD", "11:00", "15:15", 10, 40, 30, 66, "SQUARE-OFF")]
+    d.selected = ["AAA", "BBB"]
+    r = d.eod_report()
+    tt = {x["title"]: x["text"] for x in r["tips"]}
+    assert "Score against result" in tt and "EARLY 90" in tt["Score against result"]
+    assert "Quick stop-outs" in tt and "LATE" in tt["Quick stop-outs"]
+    assert "Late entries" in tt and "2 of 3" in tt["Late entries"]
+    assert "Charges" in tt and "Held to square-off" in tt and "HELD" in tt["Held to square-off"]
+    assert "Data problems" in tt and "BBB" in tt["Data problems"]
+    assert r["gross"] == 140 and r["charges"] == 90 and r["net"] == 50 and r["wins"] == 2
