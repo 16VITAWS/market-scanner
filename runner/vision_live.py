@@ -4705,7 +4705,8 @@ FNO_FALLBACK = ("ABB,ABCAPITAL,ABFRL,ACC,ADANIENSOL,ADANIENT,ADANIGREEN,ADANIPOR
                 "RVNL,SAIL,SBICARD,SBILIFE,SBIN,SHREECEM,SHRIRAMFIN,SIEMENS,SONACOMS,SRF,SUNPHARMA,SUPREMEIND,SUZLON,SYNGENE,TATACONSUM,TATAELXSI,TATAMOTORS,TATAPOWER,"
                 "TATASTEEL,TATATECH,TCS,TECHM,TIINDIA,TITAN,TORNTPHARM,TORNTPOWER,TRENT,TVSMOTOR,ULTRACEMCO,UNIONBANK,UNITDSPR,UNOMINDA,UPL,VBL,VEDL,VOLTAS,WIPRO,YESBANK,ZYDUSLIFE").split(",")
 FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "2", "FNO_RR": "3", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
-                "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25"}
+                "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25",
+                "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1"}
 
 
 def fno_num(cfg, k):
@@ -4804,6 +4805,7 @@ class FnoDesk(OpeningLowVol):
         self.sel_path = os.path.join(HOME, "fnosel.json")
         self.universe, self.lots, self.universe_src, self.universe_day = list(FNO_FALLBACK), {}, "built-in list (not yet checked against the exchange)", None
         self.selected, self.started_day, self.sub_msg, self.sub_missing, self.smart = [], None, "", [], {}
+        self.breadth, self.pd, self.pd_at, self.side_src, self.sub_all_day, self.breadth_sub = {"status": "WAITING", "side": None}, {}, {}, "NIFTY", None, ""
         super().__init__(c, book, charges, broker, app)
         try:
             d = json.load(open(self.sel_path))
@@ -4824,6 +4826,127 @@ class FnoDesk(OpeningLowVol):
 
     def running(self):
         return self.started_day == now().date().isoformat()
+
+    def reset_day(self, day):
+        super().reset_day(day)
+        self.pd, self.pd_at = {}, {}
+        self.breadth = {"status": "WAITING", "side": None, "note": "the advances/declines count is taken at 09:20"}
+        try:
+            b = json.load(open(os.path.join(HOME, f"fnob_{day}.json")))
+            if isinstance(b, dict) and b.get("locked"):
+                self.breadth = b
+        except Exception:  # noqa
+            pass
+
+    # ---- market breadth (advances vs declines across ALL F&O stocks) and yesterday's high/low
+    def breadth_on(self):
+        return fno_num(self.cfg, "FNO_BREADTH") > 0
+
+    def count_breadth(self):
+        up = dn = flat = n = 0
+        fresh = time.time() - 300
+        for s in self.universe:
+            q = self.book.get(s)
+            if not (q.get("p") and q.get("pc") and q.get("src") in LIVE_SRC and q.get("recv") and q["recv"] >= fresh):
+                continue
+            n += 1
+            if q["p"] > q["pc"]:
+                up += 1
+            elif q["p"] < q["pc"]:
+                dn += 1
+            else:
+                flat += 1
+        return up, dn, flat, n
+
+    def update_breadth(self, mins):
+        """Taken at 09:20 and then fixed for the day. Never guessed: with too few live prices it says DATA UNAVAILABLE and the desk falls back to NIFTY's direction."""
+        if self.breadth.get("locked"):
+            return
+        if not self.breadth_on():
+            self.breadth = {"status": "OFF", "side": None, "note": "breadth check is switched off (FNO_BREADTH=0) - NIFTY's direction is used"}
+            return
+        if mins < 560:
+            self.breadth = {"status": "WAITING", "side": None, "note": "the advances/declines count is taken at 09:20"}
+            return
+        up, dn, flat, n = self.count_breadth()
+        tot = len(self.universe)
+        need = fno_num(self.cfg, "FNO_BREADTH_COVER")
+        if not tot or n / tot * 100 < need:
+            self.breadth = {"status": "DATA UNAVAILABLE", "side": None, "up": up, "down": dn, "flat": flat, "counted": n, "universe": tot,
+                            "note": f"only {n} of {tot} F&O stocks have a live price (need {need:g}%) - NIFTY's direction is used instead"}
+            return
+        pct = up / n * 100
+        side = 1 if pct >= fno_num(self.cfg, "FNO_BREADTH_BULL") else -1 if pct <= fno_num(self.cfg, "FNO_BREADTH_BEAR") else 0
+        at = now().strftime("%H:%M:%S")
+        self.breadth = {"status": "OK", "locked": True, "side": side, "up": up, "down": dn, "flat": flat, "counted": n, "universe": tot, "pct_up": round(pct, 1), "at": at,
+                        "late": mins >= 575, "note": ("counted at " + at + " because live prices for the F&O stocks were not ready at 09:20" if mins >= 575 else "counted at 09:20")}
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            json.dump(self.breadth, open(os.path.join(HOME, f"fnob_{self.day}.json"), "w"))
+        except OSError:
+            pass
+
+    def breadth_text(self):
+        b = self.breadth
+        if b.get("locked"):
+            sd = {1: "BULLISH - only buys are considered", -1: "BEARISH - only sells are considered", 0: "UNDECIDED - no trade today"}[b["side"]]
+            return f"{b['up']} advancing, {b['down']} declining, {b['flat']} unchanged of {b['counted']} F&O stocks ({b['pct_up']:g}% up, {b['note']}): {sd}"
+        return f"{b.get('status', 'WAITING')}: {b.get('note', '')}"
+
+    def subscribe_all(self):
+        """All F&O stocks on the live feed so the advances/declines count has real prices. Sent in small batches."""
+        app = self.app
+        if not app or app.broker != "SHOONYA" or not getattr(app, "feed", None) or not hasattr(app.feed, "add_tokens"):
+            return
+        self.sub_all_day = now().date().isoformat()
+        try:
+            toks = sh_symbol_tokens(app.req, self.universe)
+        except Exception as e:  # noqa
+            self.breadth_sub = "could not read Shoonya's symbol list: " + scrub(e, self.cfg)
+            return
+        have = set(app.tokens.values())
+        more = {tok: s for s, tok in toks.items() if tok and s not in have}
+        items = list(more.items())
+        for i in range(0, len(items), 40):
+            chunk = dict(items[i:i + 40])
+            app.feed.add_tokens(chunk)
+            app.tokens.update(chunk)
+            time.sleep(0.3)
+        miss = [s for s in self.universe if not toks.get(s)]
+        self.breadth_sub = f"{len(toks) - len(miss)} of {len(self.universe)} F&O stocks on the live feed" + (f" ({len(miss)} not found on Shoonya)" if miss else "")
+
+    def backfill_prev(self, syms):
+        """Yesterday's real high/low/close from Shoonya's 1-minute history of the last trading day (walks back over weekends/holidays). Rate-limited."""
+        app = self.app
+        if not app or not getattr(app, "feed", None) or not hasattr(app.feed, "tpseries") or not app.sh_auth or not app.sh_auth.session:
+            return 0
+        n = 0
+        d0 = dt.date.fromisoformat(self.day)
+        for s in syms:
+            if s in self.pd or time.time() - self.pd_at.get(s, 0) < 900:
+                continue
+            ins = instrument_of(app, s)
+            if not ins:
+                continue
+            self.pd_at[s] = time.time()
+            try:
+                for back in range(1, 8):
+                    d = d0 - dt.timedelta(days=back)
+                    if d.weekday() >= 5:
+                        continue
+                    st = dt.datetime.combine(d, dt.time(9, 15), IST).timestamp()
+                    et = dt.datetime.combine(d, dt.time(15, 30), IST).timestamp()
+                    bars = app.feed.tpseries(ins[0], ins[1], st, et)
+                    time.sleep(1.1)                                      # stay under Shoonya's documented rate limit
+                    if bars:
+                        self.pd[s] = {"h": max(b[2] for b in bars), "l": min(b[3] for b in bars), "c": bars[-1][4], "for_day": d.isoformat(), "bars": len(bars)}
+                        n += 1
+                        break
+                else:
+                    self.errors.append(f"{s}: no trading-day history found for yesterday's high/low")
+            except Exception as e:  # noqa
+                self.errors.append(f"{s}: yesterday's high/low not available ({scrub(e, self.cfg)})"[:200])
+        return n
 
     def refresh_universe(self, http):
         """Once a day: the real current F&O stock list from the exchange master (falls back to the built-in list)."""
@@ -4926,6 +5049,24 @@ class FnoDesk(OpeningLowVol):
                  "big players agree": 20 if sm["bias"] == want else (-15 if sm["bias"] not in ("NEUTRAL", want) else 0)}
         score = max(0, min(100, sum(parts.values())))
         S["score"], S["score_parts"], S["smart"] = score, parts, {"bias": sm["bias"], "text": sm["text"], "suspicious": sm["suspicious"]}
+        pd_line = None
+        if fno_num(self.cfg, "FNO_USE_PDHL") > 0:
+            lvl = self.pd.get(sym)
+            d_open = dt.datetime.combine(dt.date.fromisoformat(self.day), dt.time(9, 15), IST).timestamp()
+            first3 = [c for c in cs if d_open <= c["t"] < d_open + 900]
+            if not lvl:
+                S.update(state="REJECTED", reason="yesterday's high/low: DATA UNAVAILABLE (Shoonya history for the last trading day was not loaded) - the rule cannot be checked, so no trade")
+                return
+            if len(first3) < 3:
+                S.update(state="REJECTED", reason="the 3 opening candles are not all available, so they cannot be compared with yesterday's high/low")
+                return
+            closes = [c["c"] for c in first3]
+            ok = all(x > lvl["h"] for x in closes) if long_ else all(x < lvl["l"] for x in closes)
+            cl = ", ".join(f"{x:.2f}" for x in closes)
+            if not ok:
+                S.update(state="REJECTED", reason=f"the 3 opening candles did not all close {'above yesterday' + chr(39) + 's high ' + format(lvl['h'], '.2f') if long_ else 'below yesterday' + chr(39) + 's low ' + format(lvl['l'], '.2f')} (closes {cl}) - no clean break of yesterday's range")
+                return
+            pd_line = f"Yesterday's high {lvl['h']:.2f} / low {lvl['l']:.2f} ({lvl['for_day']}): the 3 opening candles closed at {cl}, all {'above the high' if long_ else 'below the low'} - a clean break of yesterday's range."
         if risk_pct < fno_num(self.cfg, "FNO_MIN_STOP_PCT"):
             S.update(state="REJECTED", reason=f"stop is only {risk_pct:.2f}% away - normal 5-minute noise and charges would take it (minimum {fno_num(self.cfg, 'FNO_MIN_STOP_PCT')}%)")
             return
@@ -4942,6 +5083,12 @@ class FnoDesk(OpeningLowVol):
                f"Big-player read: {sm['text']}.",
                f"Stop = the reference candle's opposite end ({st['stop']:.2f}, only {risk_pct:.2f}% away); target 1:{fno_num(self.cfg, 'FNO_RR'):g} = {st['entry'] + (1 if long_ else -1) * st['risk'] * fno_num(self.cfg, 'FNO_RR'):.2f}.",
                f"Quality score {score}/100 (needs {fno_num(self.cfg, 'FNO_MIN_SCORE'):g}): " + ", ".join(f"{k} {v:+d}" for k, v in parts.items()) + "."]
+        extra = [("Market side: " + self.breadth_text() + ".") if self.breadth.get("locked") else
+                 f"Breadth: {self.breadth.get('status')} - {self.breadth.get('note', '')}. Market side taken from NIFTY ({mchg:+.2f}%) instead." if mchg is not None else
+                 f"Breadth: {self.breadth.get('status')} - {self.breadth.get('note', '')}."]
+        if pd_line:
+            extra.append(pd_line)
+        why[1:1] = extra
         S["why"] = why
 
     def enter(self, sym, S):
@@ -4995,6 +5142,14 @@ class FnoDesk(OpeningLowVol):
             return
         self._last = ts
         mdir, mchg = self.market_dir()
+        try:
+            self.update_breadth(mins)
+        except Exception as e:  # noqa
+            self.errors.append(f"breadth: {scrub(e, self.cfg)}"[:200])
+        if self.breadth.get("locked"):
+            mdir, self.side_src = self.breadth["side"], "breadth"
+        else:
+            self.side_src = "NIFTY"
         self.mdir, self.mchg = mdir, mchg
         setups, n = [], 0
         for sym in self.watch_syms():
@@ -5036,8 +5191,9 @@ class FnoDesk(OpeningLowVol):
             q = self.book.get(s)
             age = round(time.time() - q["recv"], 1) if q.get("recv") else None
             n5 = (self.sym.get(s) or {}).get("candles_seen")
+            lv = self.pd.get(s) or {}
             out.append({"sym": s, "price": q.get("p"), "live": q.get("src") in LIVE_SRC, "tick_age_s": age, "history": s in self.hist, "candles5": n5,
-                        "subscribed": s not in self.sub_missing})
+                        "subscribed": s not in self.sub_missing, "pdh": lv.get("h"), "pdl": lv.get("l")})
         return out
 
     def view(self):
@@ -5049,7 +5205,8 @@ class FnoDesk(OpeningLowVol):
                          "ref": S.get("ref"), "bias": sm.get("bias"), "smart_text": sm.get("text"), "suspicious": sm.get("suspicious"), "rejected": S.get("rejected"), "lot": self.lots.get(s)})
         v = OpeningLowVol.view(self)
         v.update(strategy="F&O desk: opening low-volume 5-minute breakout (your stocks only)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
-                 universe_src=self.universe_src, sub_msg=self.sub_msg, checks=self.checks(), rules=self.rules(), universe_n=len(self.universe))
+                 universe_src=self.universe_src, sub_msg=self.sub_msg, checks=self.checks(), rules=self.rules(), universe_n=len(self.universe),
+                 breadth=self.breadth, breadth_text=self.breadth_text(), breadth_sub=self.breadth_sub, side_src=self.side_src)
         v["settings"] = {k: (self.cfg.get(k) or d) for k, d in FNO_DEFAULTS.items()}
         v["note"] = "Paper trading of F&O-listed STOCKS (cash/intraday). Option contracts are not traded here. Big-player activity is inferred from volume and candle shape."
         return v
@@ -5061,6 +5218,8 @@ class FnoDesk(OpeningLowVol):
                 f"Small stop: at most {fno_num(c, 'FNO_MAX_STOP_PCT'):g}% from entry (and not under {fno_num(c, 'FNO_MIN_STOP_PCT'):g}%, which is just noise)",
                 f"Big target: 1:{fno_num(c, 'FNO_RR'):g} (you risk 1 to make {fno_num(c, 'FNO_RR'):g})",
                 f"Risk per trade {fno_num(c, 'FNO_RISK_PCT'):g}% of capital (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_RISK_PCT') / 100:,.0f}); daily loss limit {fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT'):g}% (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT') / 100:,.0f})",
+                f"Market side at 09:20 from breadth: {fno_num(c, 'FNO_BREADTH_BULL'):g}% or more of F&O stocks advancing = bullish (buys only); {fno_num(c, 'FNO_BREADTH_BEAR'):g}% or less = bearish (sells only); in between = no trade. If breadth data is missing, NIFTY's direction is used and the screen says so",
+                "Buys only if all 3 opening candles close above yesterday's high; sells only if all 3 close below yesterday's low (yesterday's high/low from Shoonya history - if missing, no trade)",
                 f"5-minute strategy: first 3 candles observe; quietest = reference; a candle must CLOSE beyond it with volume, in NIFTY's direction; entries until {self.cfg.get('LV_CUTOFF')}",
                 f"Skipped if charges would eat more than {fno_num(c, 'FNO_MAX_COST_PCT'):g}% of the target profit, or if big players move the other way",
                 "Square-off 15:15. Paper only: no real order can be sent from here."]
@@ -5082,6 +5241,8 @@ def fno_chart_json(app, sym):
     q = d.book.get(sym)
     return {"sym": sym, "n": len(cs), "day": d.day, "candles": [{"t": c["t"], "hm": dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M"), "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": c["v"], "vmiss": c["vmiss"]} for c in cs],
             "vwap": fno_vwap(cs), "ref": S.get("ref"), "state": S.get("state"), "reason": S.get("reason"), "score": S.get("score"), "score_parts": S.get("score_parts"), "why": S.get("why") or (pos or {}).get("why"),
+            "pdh": (d.pd.get(sym) or {}).get("h"), "pdl": (d.pd.get(sym) or {}).get("l"), "pdc": (d.pd.get(sym) or {}).get("c"), "pd_day": (d.pd.get(sym) or {}).get("for_day"),
+            "breadth": d.breadth, "breadth_text": d.breadth_text(), "side_src": d.side_src,
             "rejected": S.get("rejected"), "setup": S.get("setup"), "position": ({**pos, "opened_t": toep(pos.get("opened"))} if pos else None), "trades": trades, "smart": sm,
             "quote": {"p": q.get("p"), "pc": q.get("pc"), "age_s": round(time.time() - q["recv"], 1) if q.get("recv") else None, "live": q.get("src") in LIVE_SRC},
             "running": d.running(), "rules": d.rules(), "note": "Big-player events are inferred from volume and candle shape, not from exchange data about who traded."}
@@ -5138,7 +5299,12 @@ class App:
                 w = tuple(self.fno.watch_syms())
                 if w and w != subscribed and self.feed and getattr(self.feed, "state", "") == "LIVE":
                     self.fno.subscribe(); subscribed = w
-                if self.market == "OPEN" and self.sh_auth and self.sh_auth.session and self.feed and getattr(self.feed, "state", "") == "LIVE":
+                live = bool(self.sh_auth and self.sh_auth.session and self.feed and getattr(self.feed, "state", "") == "LIVE")
+                if live and self.fno.breadth_on() and self.fno.sub_all_day != now().date().isoformat():
+                    self.fno.subscribe_all()
+                if live:
+                    self.fno.backfill_prev(self.fno.watch_syms())
+                if self.market == "OPEN" and live:
                     self.fno.backfill(self.fno.watch_syms())
             except Exception as e:  # noqa
                 self.fno.errors.append(f"loop: {scrub(e, self.cfg)}"[:200])
