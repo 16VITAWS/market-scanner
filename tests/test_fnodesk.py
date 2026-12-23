@@ -57,6 +57,7 @@ def desk(tmp_path, monkeypatch, cfg=None, syms=("AAA",)):
     d.universe = ["AAA", "BBB", "CCC"] + [f"S{i}" for i in range(20)]
     for s in syms:
         d.hist[s] = minutes()
+        d.pd[s] = {"h": 100.0, "l": 98.0, "c": 99.5, "for_day": "2026-12-11", "bars": 375}          # yesterday: the 3 opening candles close above its high
     return d, book
 
 
@@ -117,6 +118,7 @@ def test_setup_is_explained_scored_and_only_traded_once_started(tmp_path, monkey
     assert S["state"] == "SETUP" and "NOT started" in S["reason"] and not d.acct["open"]
     assert S["score"] >= 65 and len(S["why"]) >= 6 and S["smart"]["bias"] == "BUY"
     assert "Reference candle 09:20" in S["why"][0]
+    assert any("Yesterday's high 100.00" in w and "all above the high" in w for w in S["why"]) and any(w.startswith("Breadth") or w.startswith("Market side") for w in S["why"])
     d.command("/fno/start", {})
     d._last = 0
     d.step("OPEN")
@@ -208,3 +210,91 @@ def test_view_and_checks_show_whether_it_is_working(tmp_path, monkeypatch):
     assert c["AAA"]["live"] and c["AAA"]["history"] and c["AAA"]["candles5"] == 10
     assert not c["BBB"]["history"] and not c["BBB"]["live"]                              # a stock with no data is reported as such, never faked
     assert v["running"] is False and v["settings"]["FNO_CAPITAL"] == "15000"
+
+
+def put_universe(d, book, up, down, flat=0):
+    d.universe = [f"U{i}" for i in range(up + down + flat)]
+    t = time.time()
+    for i, s in enumerate(d.universe):
+        pc = 100.0
+        p = 101.0 if i < up else 99.0 if i < up + down else 100.0
+        book.q[s] = {"p": p, "pc": pc, "recv": t, "src": V.LIVE_SRC[0]}
+
+
+def test_breadth_bullish_bearish_undecided_and_locked(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    put_universe(d, book, 128, 49, 13)
+    d.update_breadth(9 * 60 + 20)
+    b = d.breadth
+    assert b["locked"] and b["side"] == 1 and b["up"] == 128 and b["down"] == 49 and b["flat"] == 13 and b["pct_up"] == 67.4
+    assert "BULLISH" in d.breadth_text() and "only buys" in d.breadth_text()
+    put_universe(d, book, 10, 170, 10)
+    d.update_breadth(9 * 60 + 40)
+    assert d.breadth["side"] == 1                                                   # fixed for the day once taken at 09:20
+    d2, book2 = desk(tmp_path / "b", monkeypatch)
+    d2.breadth = {"status": "WAITING", "side": None}
+    put_universe(d2, book2, 47, 131, 12)
+    d2.update_breadth(9 * 60 + 20)
+    assert d2.breadth["side"] == -1 and "BEARISH" in d2.breadth_text()
+    d3, book3 = desk(tmp_path / "c", monkeypatch)
+    d3.breadth = {"status": "WAITING", "side": None}
+    put_universe(d3, book3, 92, 88, 10)
+    d3.update_breadth(9 * 60 + 20)
+    assert d3.breadth["side"] == 0 and "no trade" in d3.breadth_text()
+
+
+def test_breadth_is_never_guessed(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    d.breadth = {"status": "WAITING", "side": None}
+    put_universe(d, book, 5, 3, 0)
+    d.universe = d.universe + [f"X{i}" for i in range(100)]                            # most F&O stocks have no live price
+    d.update_breadth(9 * 60 + 20)
+    assert d.breadth["status"] == "DATA UNAVAILABLE" and not d.breadth.get("locked") and "NIFTY" in d.breadth["note"]
+    d.update_breadth(9 * 60 + 10)
+    assert d.breadth["status"] == "WAITING"                                            # nothing is counted before 09:20
+
+
+def test_breadth_decides_the_side_and_a_bearish_day_blocks_buys(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    put_universe(d, book, 47, 131, 12)                                                 # bearish breadth although NIFTY is up
+    d.universe = ["AAA"] + d.universe
+    book.q["AAA"] = {"p": 100.75, "pc": 100.0, "ask": 100.75, "bid": 100.7, "recv": time.time(), "src": V.LIVE_SRC[0]}
+    d.command("/fno/select", {"symbols": ["AAA"]}); d.command("/fno/start", {}); d.step("OPEN")
+    assert d.side_src == "breadth" and not d.acct["open"]
+    assert "against the market direction (bearish)" in " ".join(d.sym["AAA"].get("rejected") or [])
+
+
+def test_yesterdays_high_low_rule(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    d.selected, d.started_day = ["AAA"], DAY
+    d.pd["AAA"] = {"h": 100.34, "l": 98.0, "c": 99.0, "for_day": "2026-12-11", "bars": 375}   # the 09:20 candle closes 100.3: not above this high
+    d.step("OPEN")
+    s = d.sym["AAA"]
+    assert s["state"] == "REJECTED" and "did not all close above yesterday's high 100.34" in s["reason"] and not d.acct["open"]
+    d2, _ = desk(tmp_path / "x", monkeypatch)
+    d2.selected, d2.started_day = ["AAA"], DAY
+    d2.pd = {}
+    d2.step("OPEN")
+    assert d2.sym["AAA"]["state"] == "REJECTED" and "DATA UNAVAILABLE" in d2.sym["AAA"]["reason"] and not d2.acct["open"]
+    d3, _ = desk(tmp_path / "y", monkeypatch, cfg={"FNO_USE_PDHL": "0"})
+    d3.selected, d3.started_day = ["AAA"], DAY
+    d3.pd = {}
+    d3.step("OPEN")
+    assert d3.sym["AAA"]["state"] == "IN TRADE"                                         # the rule can be switched off, and the screen then shows no yesterday line
+
+
+def test_chart_and_view_carry_breadth_and_levels(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    put_universe(d, book, 128, 49, 13)
+    d.universe = ["AAA"] + d.universe
+    d.update_breadth(9 * 60 + 20)
+    d.selected, d.started_day = ["AAA"], DAY
+    d.step("OPEN")
+    app = type("A", (), {})()
+    app.fno, app.book = d, book
+    j = V.fno_chart_json(app, "AAA")
+    assert j["pdh"] == 100.0 and j["pdl"] == 98.0 and j["pd_day"] == "2026-12-11" and j["breadth"]["side"] == 1 and "BULLISH" in j["breadth_text"]
+    v = d.view()
+    assert v["breadth"]["locked"] and v["side_src"] == "breadth" and v["checks"][0]["pdh"] == 100.0
+    assert any("yesterday's high" in r for r in v["rules"])
