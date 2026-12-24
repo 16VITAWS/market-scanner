@@ -340,3 +340,43 @@ def test_end_of_day_tips_cover_late_entries_charges_and_data_problems(tmp_path, 
     assert "Charges" in tt and "Held to square-off" in tt and "HELD" in tt["Held to square-off"]
     assert "Data problems" in tt and "BBB" in tt["Data problems"]
     assert r["gross"] == 140 and r["charges"] == 90 and r["net"] == 50 and r["wins"] == 2
+
+
+def test_auto_mode_picks_stocks_moving_with_the_market_side_and_starts_itself(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch, syms=("AAA", "BBB", "CCC"))
+    t, src = NOW.timestamp(), V.LIVE_SRC[0]
+    book.q["AAA"].update(p=102.0, pc=100.0, v=500, recv=t); book.q["BBB"].update(p=100.1, pc=100.0, v=900, recv=t); book.q["CCC"].update(p=98.0, pc=100.0, v=900, recv=t)
+    d.selected = []
+    d.breadth = {"status": "OK", "locked": True, "side": 1, "up": 3, "down": 1, "flat": 0, "counted": 4, "pct_up": 75, "note": "t"}
+    d.auto_pick()
+    assert d.selected == ["AAA"] and d.running() and "same side as the market" in d.auto_why["AAA"]       # BBB moved too little, CCC fell against a bullish market
+    assert d.view()["auto"]["on"] and not d.view()["auto"]["pinned"]
+    d.breadth.update(side=-1); d.auto_at = 0
+    d.auto_pick()
+    assert d.selected == ["CCC"]                                                                       # a bearish day picks the stocks that are falling
+
+
+def test_auto_mode_waits_for_the_market_side_and_your_own_choice_switches_it_off(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    d.selected = []
+    d.auto_pick()
+    assert d.selected == [] and "09:20" in d.auto_note                                                  # no market side yet: nothing is guessed
+    d.breadth = {"status": "OK", "locked": True, "side": 1}
+    book.q["AAA"].update(pc=100.0, p=101.0)
+    assert d.command("/fno/select", {"symbols": ["BBB"]})["ok"] and d.pinned_day == DAY
+    d.auto_pick()
+    assert d.selected == ["BBB"]                                                                       # pinned: auto does not override your list
+    assert d.command("/fno/auto", {})["ok"]
+    d.auto_pick()
+    assert d.selected == ["AAA"]
+
+
+def test_merged_five_minute_strategy_does_not_trade_on_its_own(tmp_path, monkeypatch):
+    d, book = desk(tmp_path, monkeypatch)
+    class A:
+        cfg = {}
+        fno = d
+    lv = V.OpeningLowVol({}, book, V.load_charges(), "SHOONYA", app=A())
+    S = {"setup": {"side": "CALL", "entry": 100.0, "stop": 99.0, "t": {}}, "reason": "x"}
+    lv.enter("AAA", S)
+    assert S["state"] == "REJECTED" and "merged" in S["reason"] and not lv.acct["open"]

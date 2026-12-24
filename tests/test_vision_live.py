@@ -855,7 +855,7 @@ def test_paper_trade_accounting_single_source_and_period_report(VL, monkeypatch)
     assert comp["stt"] > 0 and comp["stamp"] > 0 and comp["other"] > 0 and comp["brokerage"] == 0       # delivery: STT both sides, DP charge
     assert t["slippage_cost"] is not None and t["charges_status"].startswith("CALCULATED") and "SIMULATED" in t["charges_status"]
     cash = app.paper.s["cash"]
-    assert round(cash - 100000, 2) == round(t["net"], 2)                                    # the paper account moved by exactly NET
+    assert round(cash - app.paper.s["start"], 2) == round(t["net"], 2)                                    # the paper account moved by exactly NET
     R = VL.period_report(VL.ledger(app), *VL.period_bounds("today"))
     assert R["PAPER"]["trades"] == 1 and R["PAPER"]["net"] == t["net"] and R["PAPER"]["charges"] == t["charges"]
     assert R["LIVE"]["trades"] == 0 and R["LIVE"]["net"] == 0                               # never mixed with LIVE
@@ -983,3 +983,81 @@ def test_static_proxy_routes_broker_traffic_and_hides_password(VL, monkeypatch):
     kw = VL.ws_proxy_kwargs(cfg)
     assert kw["http_proxy_host"] == "10.1.2.3" and kw["http_proxy_port"] == 8080 and kw["http_proxy_auth"] == ("user1", "s3cretPW")
     assert "s3cretPW" not in VL.scrub("ProxyError: s3cretPW refused", cfg)
+
+
+# ---- the shared Rs 15,000 pot and the Rs 1,000 profit lock
+def _lv_open(app, sym="TCS", entry=3400.0, qty=2, fee=5.0):
+    app.lv.acct["open"][sym] = {"sym": sym, "side": "CALL", "dir": "LONG", "qty": qty, "entry": entry, "stop": entry - 50, "target": entry + 150, "targets": [], "rr": 3,
+                                "risk_amount": 100.0, "reward_amount": 300.0, "entry_fee": fee, "opened": "2026-10-01T09:50:00+05:30", "reason": "t"}
+
+
+def _lv_closed(app, net):
+    app.lv.acct["closed"].append({"sym": "X", "side": "CALL", "dir": "LONG", "qty": 1, "entry": 100, "stop": 99, "target": 103, "risk_amount": 1, "opened": "2026-10-01T09:40:00+05:30",
+                                  "exit": 110, "exit_reason": "TARGET", "closed": "2026-10-01T09:50:00+05:30", "gross": net + 20, "charges": 20, "net": net})
+
+
+def test_pot_every_paper_account_is_cut_down_to_15000(VL, monkeypatch):
+    app = _app(VL, monkeypatch, {"PAPER_CAPITAL": "100000", "LV_CAPITAL": "100000", "FS_CAPITAL": "100000"})
+    assert app.paper.s["start"] == 15000 and app.lv.acct["start"] == 15000 and app.fs.s["start"] == 15000 and app.fno.acct["start"] == 15000
+    assert app.pot.capital() == 15000 and app.pot.target() == 1000
+
+
+def test_pot_open_trades_together_can_never_exceed_the_pot(VL, monkeypatch):
+    app = _app(VL, monkeypatch)
+    _tick(app, "TCS", 3400.0)
+    _lv_open(app, entry=3400.0, qty=3)                                              # Rs 10,200 in use
+    assert round(app.pot.room()) == 4800
+    assert app.pot.fit_qty(1000.0, 50) == 4                                         # only 4 x 1000 fit into the 4,800 left
+    assert app.pot.entry_block("chain", 6000.0) and "only Rs 4,800 free" in app.pot.entry_block("chain", 6000.0)
+    assert app.pot.entry_block("chain", 4000.0) is None
+
+
+def test_pot_profit_lock_asks_then_closes_everything_after_no_answer(VL, monkeypatch):
+    app = _app(VL, monkeypatch)
+    _tick(app, "TCS", 3450.0)
+    _lv_open(app); _lv_closed(app, 970.0)                                           # booked 970 + open about +90 -> net above 1,000
+    app.pot.tick()
+    assert app.pot.s["status"] == "ASKING" and app.pot.view()["ask_seconds_left"] > 100
+    assert "waiting for your answer" in app.pot.gate("lowvol")                      # no new trade while it waits
+    assert "TCS" in app.lv.acct["open"]                                             # nothing closed yet
+    app.pot._last = 0; app.pot.s["deadline"] = time.time() - 1                       # two minutes pass with no answer
+    app.pot.tick()
+    assert app.pot.s["status"] == "DONE" and app.pot.s["done_by"] == "timeout" and not app.lv.acct["open"]
+    assert app.pot.s["banked"] > 1000 and "no new trade today" in app.pot.gate("fnodesk")
+
+
+def test_pot_below_target_never_asks_and_fallen_profit_is_not_closed(VL, monkeypatch):
+    app = _app(VL, monkeypatch)
+    _tick(app, "TCS", 3400.0)
+    _lv_closed(app, 990.0)
+    app.pot.tick()
+    assert app.pot.s["status"] == "WATCHING"
+    _lv_closed(app, 50.0); app.pot._last = 0; app.pot.tick()                        # 1,040 -> asked
+    assert app.pot.s["status"] == "ASKING"
+    app.lv.acct["closed"].pop(); app.pot._last = 0; app.pot.s["deadline"] = time.time() - 1
+    app.pot.tick()                                                                   # profit fell back below 1,000 while waiting: nothing is closed
+    assert app.pot.s["status"] == "WATCHING"
+
+
+def test_pot_you_can_close_now_or_keep_trading(VL, monkeypatch):
+    app = _app(VL, monkeypatch)
+    _tick(app, "TCS", 3400.0)
+    _lv_closed(app, 1100.0); app.pot.tick()
+    assert app.pot.command("/pot/keep")["ok"]
+    app.pot._last = 0; app.pot.tick()
+    assert app.pot.s["status"] == "SNOOZED" and app.pot.gate("lowvol") is None
+    app.pot.s["snooze_until"] = 0; app.pot._last = 0; app.pot.tick()
+    assert app.pot.s["status"] == "ASKING"                                           # asked again after the pause
+    assert app.pot.command("/pot/close")["ok"]
+    app.pot._last = 0; app.pot.tick()
+    assert app.pot.s["status"] == "DONE" and app.pot.s["done_by"] == "you"
+
+
+def test_pot_blocks_a_strategy_with_a_losing_record(VL, monkeypatch):
+    app = _app(VL, monkeypatch)
+    for _ in range(10):
+        _lv_closed(app, -30.0)
+    app.pot.rank_at = 0
+    why = app.pot.gate("lowvol")
+    assert why and "lost Rs 300" in why and "10 closed trades" in why
+    assert app.pot.gate("fnodesk") is None                                          # a strategy without enough record is not judged
