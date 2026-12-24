@@ -83,7 +83,7 @@ ANGEL_PASSWORD=
 ANGEL_TOTP_SECRET=
 # PAPER (safe, default) | ALERT (paper + phone alerts to place yourself) | REAL (real orders - see rules in vision_live.py)
 MODE=PAPER
-PAPER_CAPITAL=100000
+PAPER_CAPITAL=15000
 MAX_ORDERS_PER_DAY=3
 MAX_ORDER_VALUE=25000
 MAX_DAILY_LOSS=2000
@@ -1390,6 +1390,8 @@ class ChainTrader:
         qty = int(self.c("OPT_LOTS")) * int(k["lot"] or 0)
         if not why_not and qty <= 0:
             why_not = "lot size unknown"
+        if not why_not and getattr(self, "pot", None) is not None:
+            why_not = self.pot.entry_block("chain", k["ask"] * qty)
         if why_not:
             if first:
                 self.log(f"{k['tsym']} NOT executed: {why_not}", "SIGNAL_REJECTED", symbol=sym, signal_id=sig_id)
@@ -1620,6 +1622,11 @@ class OptionsTrader:
         if risk > float(self.cfg.get("MAX_OPTION_RISK") or 6000):
             self.s["entered"][self.sig["name"]] = today.isoformat(); self.save()
             self.log("skip", f"{self.sig['name']}: max loss Rs {risk:,.0f} above MAX_OPTION_RISK"); return
+        pb = self.pot.entry_block("spread", risk) if getattr(self, "pot", None) is not None else None
+        if pb:
+            if getattr(self, "_pot_said", None) != (today.isoformat(), pb[:40]):
+                self._pot_said = (today.isoformat(), pb[:40]); self.log("skip", f"{self.sig['name']}: {pb}")
+            return
         if self.safety.killed():
             self.log("blocked", "options entry blocked: kill switch ON"); self.s["entered"][self.sig["name"]] = today.isoformat(); self.save(); return
         self.enter(d, qty)
@@ -2141,6 +2148,11 @@ class Trader:
         add("Algorithm running", not self.safety.paused(), "PAUSED by you" if self.safety.paused() else "running")
         risk_ps = px - b["stop"]
         max_val = float(self.cfg.get("MAX_ORDER_VALUE") or 25000)
+        pot = getattr(self, "pot", None)
+        if pot is not None and pot.on():
+            g = pot.gate("stocks", sym, "LONG")
+            add("Daily pot", not g, g or f"Rs {pot.room():,.0f} free of the Rs {pot.capital():,.0f} pot")
+            max_val = min(max_val, pot.room())
         budget = float(self.cfg.get("MAX_DAILY_LOSS") or 2000) / 2
         qty = int(min(max_val // px, budget // risk_ps)) if risk_ps > 0 else 0
         add("Stop below price", risk_ps > 0, f"stop {b['stop']:,.2f} vs price {px:,.2f}", True)
@@ -3170,7 +3182,7 @@ def reset_paper(app):
                 moved.append(os.path.basename(fp))
             except OSError:
                 pass
-    cap = float(app.cfg.get("PAPER_CAPITAL") or 100000)
+    cap = float(app.cfg.get("PAPER_CAPITAL") or 15000)
     app.paper.s = {"cash": cap, "start": cap, "pos": {}, "trades": [], "fills": [], "done": {}}
     app.paper.save()
     app.opt.s = {"open": None, "trades": [], "entered": {}}
@@ -3286,7 +3298,7 @@ def _build_state(app):
             "account": {"equity": app.paper.equity(app.book), "cash": app.paper.s["cash"], "closed": len(app.paper.s["trades"]), "today": app.paper.realized_today()},
             "real_blockers": app.safety.real_blockers(app.paper), "gate": app.paper.record(), "signals": app.trader.signals,
             "events": [{"time": e["time"], "kind": e.get("kind") or e["type"].lower(), "msg": e["msg"]} for e in app.journal.ev[-60:] if e.get("kind")],
-            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app), "fibswing": app.fs.view(), "fnodesk": app.fno.view(),
+            "rejected": app.book.rejected, "options": app.opt.state(), "broker_health": broker_health(app), "lowvol": app.lv.view(), "binance": app.bn.status(), "contracts": contracts_view(app), "portfolio": portfolio_view(app), "fibswing": app.fs.view(), "fnodesk": app.fno.view(), "pot": app.pot.view(),
             "chain": {"decisions": cd, "paper": app.chain_tr.state() if getattr(app, "chain_tr", None) else None,
                       "config": {k: app.cfg.get(k) or v for k, v in CHAIN_DEFAULTS.items()}},
             "data": D, "status_bar": status_bar, "algo": algo, "resync": getattr(app, "resync", {}), "recon": rec,
@@ -3349,8 +3361,8 @@ class QuietServer(ThreadingHTTPServer):
 
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
-PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto", "/pot/close", "/pot/keep", "/orders/cancel_all", "/live/revoke")
+PORTAL_PATHS = ("/api/state", "/api/pot", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3440,6 +3452,9 @@ def make_handler(app):
             elif self.path.split("?")[0] == "/api/ping":                 # tiny and instant: lets the portal tell "runner closed" from "slow network"
                 b = json.dumps({"ok": True, "t": time.time(), "feed": (app.feed.health() if app.feed else {"state": "NOT STARTED"})}, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
+            elif self.path == "/api/pot":
+                b = json.dumps(app.pot.view(), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors()
+                self.end_headers(); self.wfile.write(b)
             elif self.path == "/api/state":
                 b = json.dumps(state_json(app), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors()
                 self.end_headers(); self.wfile.write(b)
@@ -3487,7 +3502,7 @@ def make_handler(app):
                 self.send_error(403); return                # the portal can only stop/pause/resume and close PAPER positions - never buy
             pause_file = os.path.join(os.path.dirname(KILL_FILE), "PAUSED")
             body = {}
-            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop"):
+            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto"):
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     body = json.loads(self.rfile.read(min(n, 4000)).decode("utf-8", "ignore") or "{}")
@@ -3541,7 +3556,11 @@ def make_handler(app):
                     app.journal.add("LIVE_ENABLED", msg, mode="LIVE", source="user")
                 b = json.dumps({"ok": ok, "msg": msg}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
-            if self.path in ("/fno/select", "/fno/start", "/fno/stop"):
+            if self.path in ("/pot/close", "/pot/keep"):
+                res = app.pot.command(self.path)
+                b = json.dumps(res).encode()
+                self.send_response(200 if res.get("ok") else 400); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+            if self.path in ("/fno/select", "/fno/start", "/fno/stop", "/fno/auto"):
                 try:
                     res = app.fno.command(self.path, body)
                 except Exception as e:  # noqa
@@ -3607,7 +3626,7 @@ def make_handler(app):
 NIFTY50 = ("ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJFINANCE,BAJAJFINSV,BEL,BHARTIARTL,CIPLA,COALINDIA,DRREDDY,EICHERMOT,"
            "ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,HINDUNILVR,ICICIBANK,INDIGO,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,"
            "NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUMER,TATAMOTORS,TATASTEEL,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO")
-LV_DEFAULTS = {"LV_RR": "2", "LV_VOL_MULT": "1.0", "LV_MAX_RISK_PCT": "1.5", "LV_CUTOFF": "11:00", "LV_CAPITAL": "100000", "LV_RISK_PCT": "1.0",
+LV_DEFAULTS = {"LV_RR": "2", "LV_VOL_MULT": "1.0", "LV_MAX_RISK_PCT": "1.5", "LV_CUTOFF": "11:00", "LV_CAPITAL": "15000", "LV_RISK_PCT": "1.0",
                "LV_MAX_TRADES": "5", "LV_MAX_POS": "3", "LV_MKT_PCT": "0.15", "LV_SQUAREOFF": "15:15", "LV_SLIP_BPS": "5", "LV_MAX_CHASE_R": "0.25"}
 
 
@@ -3835,6 +3854,9 @@ class OpeningLowVol:
         return round(float(t), 2) if t is not None else round(px * qty * float(cfgv(self.cfg, "PAPER_COST_PCT")) / 100.0, 2)
 
     def enter(self, sym, S):
+        if fno_merged(self.app):
+            S.update(state="REJECTED", reason="merged: the F&O desk runs this same 5-minute rule on the automatically chosen F&O stocks")
+            return
         st = S["setup"]
         slip = lv_num(self.cfg, "LV_SLIP_BPS") / 10000.0
         long_ = st["side"] == "CALL"
@@ -3842,6 +3864,14 @@ class OpeningLowVol:
         risk = abs(px - st["stop"])
         qty = int(self.acct["start"] * lv_num(self.cfg, "LV_RISK_PCT") / 100.0 // risk) if risk > 0 else 0
         qty = min(qty, int(self.acct["cash"] * 0.95 // px)) if long_ else qty
+        pot = pot_of(self)
+        if pot is not None and pot.on():
+            g = pot.gate("lowvol", sym, "LONG" if long_ else "SHORT")
+            if g:
+                S.update(state="REJECTED", reason=g); return
+            q0, qty = qty, pot.fit_qty(px, qty)
+            if q0 >= 1 and qty < 1:
+                S.update(state="REJECTED", reason=f"no free money in the Rs {pot.capital():,.0f} pot (Rs {pot.room():,.0f} free)"); return
         if qty < 1:
             S.update(state="REJECTED", reason="position size is 0 at the allowed risk")
             return
@@ -4083,7 +4113,7 @@ class BinanceLink:
 # golden zone 0.50-0.618 touched within 5 completed candles, strong confirmation candle, RSI band, volume > SMA20, one entry per swing,
 # SL = 0.786 -/+ 0.5 ATR, TP1 = fib 0 (half off, stop to entry), TP2 = fib -0.272.  Added: a TRAP filter (false breakouts / exhaustion wicks that
 # stop-hunt retail traders), a hard cap on the stop distance, and risk that shrinks by itself after losses.
-FS_DEFAULTS = {"FS_SYMBOLS": "RELIANCE,HDFCBANK,ICICIBANK,INFY,TCS,SBIN,AXISBANK,ITC,LT,BHARTIARTL", "FS_TF": "15", "FS_CAPITAL": "100000",
+FS_DEFAULTS = {"FS_SYMBOLS": "RELIANCE,HDFCBANK,ICICIBANK,INFY,TCS,SBIN,AXISBANK,ITC,LT,BHARTIARTL", "FS_TF": "15", "FS_CAPITAL": "15000",
                "FS_RISK_PCT": "0.5", "FS_PIVOT": "10", "FS_ATR": "14", "FS_MIN_SWING_ATR": "1.5", "FS_EMA": "200", "FS_ADX": "14", "FS_MIN_ADX": "22",
                "FS_RSI": "14", "FS_LOOKBACK": "5", "FS_MAX_TRADES": "3", "FS_MAX_POS": "2", "FS_MAX_DAILY_LOSS_PCT": "1.5", "FS_MAX_STOP_PCT": "1.2",
                "FS_MIN_RR": "1.0", "FS_SLIP_BPS": "5", "FS_ENTRY_FROM": "09:30", "FS_ENTRY_TO": "14:45", "FS_SQUAREOFF": "15:15", "FS_HIST_DAYS": "16",
@@ -4575,6 +4605,14 @@ class FibSwing:
         if paused:
             return "auto-pause: the last 12 trades have a profit factor below 0.8"
         q = fs_size(self.equity(), fs_num(self.cfg, "FS_RISK_PCT"), abs(px - sl), px, self.s["cash"] * 0.95 if long_ else self.equity() * 0.95, mult * (0.75 if sig["score"] < 60 else 1.0))
+        pot = pot_of(self)
+        if pot is not None and pot.on():
+            g = pot.gate("fibswing", sym, sig["side"])
+            if g:
+                return g
+            q0, q = q, pot.fit_qty(px, q)
+            if q0 >= 1 and q < 1:
+                return f"no free money in the Rs {pot.capital():,.0f} pot (Rs {pot.room():,.0f} free)"
         if q < 1:
             return "position size is 0 at the allowed risk"
         fee = self.cost("BUY" if long_ else "SELL", px, q)
@@ -4794,6 +4832,11 @@ def fno_smart_money(cs, last_n=6):
     return {"events": ev[-30:], "bias": bias, "suspicious": susp, "net": round(net, 2), "text": text}
 
 
+def fno_merged(app):
+    """The F&O desk and the 5-minute strategy are the same rule: when merged (default) only the F&O desk opens trades."""
+    return app is not None and getattr(app, "fno", None) is not None and str((getattr(app, "cfg", None) or {}).get("FNO_MERGE") or "1").strip().lower() not in ("0", "off", "no", "false")
+
+
 class FnoDesk(OpeningLowVol):
     """PAPER account for the F&O stocks YOU choose. No connection to any broker order function."""
 
@@ -4806,21 +4849,71 @@ class FnoDesk(OpeningLowVol):
         self.universe, self.lots, self.universe_src, self.universe_day = list(FNO_FALLBACK), {}, "built-in list (not yet checked against the exchange)", None
         self.selected, self.started_day, self.sub_msg, self.sub_missing, self.smart = [], None, "", [], {}
         self.breadth, self.pd, self.pd_at, self.side_src, self.sub_all_day, self.breadth_sub = {"status": "WAITING", "side": None}, {}, {}, "NIFTY", None, ""
+        self.pinned_day, self.stopped_day, self.auto_at, self.auto_note, self.auto_why = None, None, 0.0, "", {}
         super().__init__(c, book, charges, broker, app)
         try:
             d = json.load(open(self.sel_path))
             self.selected = [s for s in d.get("symbols") or [] if isinstance(s, str)][:int(fno_num(self.cfg, "FNO_MAX_PICKS"))]
             self.started_day = d.get("started_day")
+            self.pinned_day, self.stopped_day = d.get("pinned_day"), d.get("stopped_day")
         except Exception:  # noqa
             pass
 
     def path(self):
         return os.path.join(HOME, f"fno_{self.day}.json")
 
+    def auto_on(self):
+        return str(self.cfg.get("FNO_AUTO") or "1").strip().lower() not in ("0", "off", "no", "false")
+
+    def auto_pick(self):
+        """AUTO mode: after the 09:20 market side is locked, the desk itself chooses the F&O stocks that are already moving the SAME way as the market
+        (live change against yesterday's close, strongest first) and starts itself. Re-checked every 5 minutes until the entry cutoff.
+        Choosing your own stocks (or pressing Stop) switches auto off for that day. Nothing is estimated: a stock without a fresh live price is not picked."""
+        t = now()
+        today = t.date().isoformat()
+        if not self.auto_on() or self.pinned_day == today or self.stopped_day == today or t.weekday() >= 5:
+            return
+        mins = t.hour * 60 + t.minute
+        if mins < 560 or mins >= lv_hm(self.cfg, "LV_CUTOFF"):
+            return
+        side = self.breadth.get("side") if self.breadth.get("locked") else None
+        if side not in (1, -1):
+            self.auto_note = "waiting for the 09:20 market side (advances vs declines)" if not self.breadth.get("locked") else "market side is undecided today - no stock is picked"
+            return
+        if self.selected and time.time() - self.auto_at < 300:
+            return
+        fresh, cands = time.time() - 120, []
+        for sym in self.universe:
+            q = self.book.get(sym)
+            if not (q.get("p") and q.get("pc") and q.get("src") in LIVE_SRC and q.get("recv") and q["recv"] >= fresh):
+                continue
+            chg = (q["p"] / q["pc"] - 1) * 100 * side
+            if chg >= 0.3:
+                cands.append((chg, q.get("v") or 0, sym))
+        cands.sort(reverse=True)
+        mx = int(fno_num(self.cfg, "FNO_MAX_PICKS"))
+        picks = [c[2] for c in cands[:mx]]
+        if not picks:
+            self.auto_note = "no F&O stock with a fresh live price is moving with the market side yet"
+            self.auto_at = time.time()
+            return
+        keep = [x for x in self.acct["open"] if x not in picks]
+        self.selected = picks + keep
+        self.auto_why = {c[2]: f"{'up' if side > 0 else 'down'} {c[0]:.2f}% against yesterday's close - same side as the market ({'bullish' if side > 0 else 'bearish'} breadth)" for c in cands[:mx]}
+        for x in list(self.sym):
+            if x not in self.selected:
+                self.sym.pop(x, None)
+        self.started_day = today
+        self.auto_at = time.time()
+        self.auto_note = f"{len(picks)} stock(s) picked at {t.strftime('%H:%M')} from {len(cands)} moving with the market"
+        self.save_sel()
+        if self.app and getattr(self.app, "feed", None):
+            threading.Thread(target=self.subscribe, daemon=True).start()
+
     def save_sel(self):
         try:
             os.makedirs(HOME, exist_ok=True)
-            json.dump({"symbols": self.selected, "started_day": self.started_day}, open(self.sel_path, "w"))
+            json.dump({"symbols": self.selected, "started_day": self.started_day, "pinned_day": self.pinned_day, "stopped_day": self.stopped_day}, open(self.sel_path, "w"))
         except OSError:
             pass
 
@@ -4981,6 +5074,7 @@ class FnoDesk(OpeningLowVol):
                 return {"ok": False, "msg": f"choose at most {mx} stocks (Shoonya limits how fast history can be loaded)"}
             keep = [s for s in self.acct["open"] if s not in want]       # a stock with an open paper position can not be dropped
             self.selected = (want + keep)[:max(mx, len(want) + len(keep))]
+            self.pinned_day = now().date().isoformat()                    # your own list: auto-choosing is off for today
             for s in list(self.sym):
                 if s not in self.selected:
                     self.sym.pop(s, None)
@@ -4991,14 +5085,20 @@ class FnoDesk(OpeningLowVol):
             if not self.selected:
                 return {"ok": False, "msg": "choose at least one stock first"}
             self.started_day = now().date().isoformat()
+            self.stopped_day = None
             self.save_sel()
             if self.app:
                 self.app.journal.add("FNO_START", f"F&O desk started (paper) on {len(self.selected)} stock(s)", source="user")
             return {"ok": True, "msg": "started for today - it trades paper money only, and must be started again each day"}
         if path == "/fno/stop":
-            self.started_day = None
+            self.started_day, self.stopped_day = None, now().date().isoformat()
             self.save_sel()
             return {"ok": True, "msg": "stopped - no new entries; open paper positions are still managed"}
+        if path == "/fno/auto":
+            self.pinned_day = self.stopped_day = None
+            self.auto_at = 0.0
+            self.save_sel()
+            return {"ok": True, "msg": "AUTO is back on - the desk chooses the F&O stocks itself after the 09:20 market side"}
         return {"ok": False, "msg": "unknown command"}
 
     def subscribe(self):
@@ -5192,6 +5292,12 @@ class FnoDesk(OpeningLowVol):
         lev = fno_num(self.cfg, "FNO_LEVERAGE")
         used = sum(o["entry"] * o["qty"] for o in self.acct["open"].values())
         free = max(0.0, start * lev * 0.95 - used)
+        pot = pot_of(self)
+        if pot is not None and pot.on():
+            g = pot.gate("fnodesk", sym, "LONG" if long_ else "SHORT")
+            if g:
+                S.update(state="REJECTED", reason=g); return
+            free = min(free, pot.room() * 0.98)
         q_risk = int(start * lv_num(self.cfg, "LV_RISK_PCT") / 100.0 // risk) if risk > 0 else 0
         q_cap = int(free // px)
         qty = min(q_risk, q_cap)
@@ -5295,7 +5401,9 @@ class FnoDesk(OpeningLowVol):
             rows.append({"sym": s, "state": S.get("state") or "NOT SCANNED YET", "reason": S.get("reason") or "waiting for the first scan", "score": S.get("score"), "setup": S.get("setup"),
                          "ref": S.get("ref"), "bias": sm.get("bias"), "smart_text": sm.get("text"), "suspicious": sm.get("suspicious"), "rejected": S.get("rejected"), "lot": self.lots.get(s)})
         v = OpeningLowVol.view(self)
-        v.update(strategy="F&O desk: opening low-volume 5-minute breakout (your stocks only)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
+        v.update(auto={"on": self.auto_on(), "pinned": self.pinned_day == now().date().isoformat(), "stopped": self.stopped_day == now().date().isoformat(), "note": self.auto_note,
+                       "why": self.auto_why, "at": self.auto_at, "merged": fno_merged(self.app)},
+                 strategy="One desk: F&O stocks, opening low-volume 5-minute breakout (auto-chosen stocks)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
                  universe_src=self.universe_src, sub_msg=self.sub_msg, checks=self.checks(), rules=self.rules(), universe_n=len(self.universe),
                  breadth=self.breadth, breadth_text=self.breadth_text(), breadth_sub=self.breadth_sub, side_src=self.side_src, eod=self.eod_report())
         v["settings"] = {k: (self.cfg.get(k) or d) for k, d in FNO_DEFAULTS.items()}
@@ -5329,8 +5437,19 @@ def fno_chart_json(app, sym):
     for t in d.acct["closed"]:
         if t["sym"] == sym:
             trades.append({**{k: t[k] for k in ("dir", "qty", "entry", "exit", "exit_reason", "net", "stop", "target")}, "opened_t": toep(t.get("opened")), "closed_t": toep(t.get("closed"))})
+    others = []
+    lv_, fs_ = getattr(app, "lv", None), getattr(app, "fs", None)
+    for name, lst, opened_k in (("5-minute", (lv_.acct.get("closed") if lv_ else None) or [], "opened"), ("Fibonacci", (fs_.s.get("closed") if fs_ else None) or [], "opened")):
+        for t in lst:
+            if t.get("sym") == sym and str(t.get("closed"))[:10] == d.day:
+                others.append({"strategy": name, "dir": t.get("dir"), "qty": t.get("qty"), "entry": t.get("entry"), "exit": t.get("exit"), "why": t.get("exit_reason"), "net": t.get("net"),
+                               "opened_t": toep(t.get(opened_k)), "closed_t": toep(t.get("closed"))})
+    for name, o in (("5-minute", ((lv_.acct.get("open") if lv_ else None) or {}).get(sym)), ("Fibonacci", ((fs_.s.get("open") if fs_ else None) or {}).get(sym))):
+        if o:
+            others.append({"strategy": name, "dir": o.get("dir"), "qty": o.get("qty"), "entry": o.get("entry"), "exit": None, "why": "open now", "net": None,
+                           "opened_t": toep(o.get("opened")), "closed_t": None, "stop": o.get("stop") or o.get("sl"), "target": o.get("target") or o.get("tp2")})
     q = d.book.get(sym)
-    return {"sym": sym, "n": len(cs), "day": d.day, "candles": [{"t": c["t"], "hm": dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M"), "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": c["v"], "vmiss": c["vmiss"]} for c in cs],
+    return {"sym": sym, "n": len(cs), "day": d.day, "others": others, "candles": [{"t": c["t"], "hm": dt.datetime.fromtimestamp(c["t"], IST).strftime("%H:%M"), "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": c["v"], "vmiss": c["vmiss"]} for c in cs],
             "vwap": fno_vwap(cs), "ref": S.get("ref"), "state": S.get("state"), "reason": S.get("reason"), "score": S.get("score"), "score_parts": S.get("score_parts"), "why": S.get("why") or (pos or {}).get("why"),
             "pdh": (d.pd.get(sym) or {}).get("h"), "pdl": (d.pd.get(sym) or {}).get("l"), "pdc": (d.pd.get(sym) or {}).get("c"), "pd_day": (d.pd.get(sym) or {}).get("for_day"),
             "breadth": d.breadth, "breadth_text": d.breadth_text(), "side_src": d.side_src,
