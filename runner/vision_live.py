@@ -5340,15 +5340,389 @@ def fno_chart_json(app, sym):
 
 
 
+
+POT_DEFAULTS = {"POT_ON": "1", "POT_CAPITAL": "15000", "POT_TARGET": "1000", "POT_ASK_SECS": "120", "POT_KEEP_MIN": "15", "POT_JUDGE_TRADES": "10"}
+
+
+def pot_num(cfg, k):
+    try:
+        return float((cfg or {}).get(k) or POT_DEFAULTS[k])
+    except (TypeError, ValueError):
+        return float(POT_DEFAULTS[k])
+
+
+def pot_of(eng):
+    return getattr(getattr(eng, "app", None), "pot", None)
+
+
+class DayPot:
+    """ONE shared money pot for every PAPER strategy (default Rs 15,000 - the money actually available).
+    1. Money: the total value of all open paper trades together can never go above the pot.
+    2. Profit lock: when the day's NET profit (every charge deducted, open trades valued at live prices minus their exit charges) reaches the target
+       (default Rs 1,000) the portal is asked 'close everything and bank it?'. No answer within the wait (default 2 minutes) and the net profit is still
+       at or above the target -> everything is closed automatically and no new trade is opened for the rest of the day.
+    3. Strategies with a proven losing record (enough closed trades, negative net) get no new entries.
+    PAPER only. Nothing here can place a real order."""
+
+    def __init__(self, cfg, app):
+        self.cfg, self.app = cfg, app
+        self.lock = threading.RLock()
+        self.day, self.s, self.snap, self.snap_at, self._last = None, {}, None, 0.0, 0.0
+        self.rank, self.rank_at, self.errors = [], 0.0, []
+        self._load(now().date().isoformat())
+
+    # ---- settings
+    def on(self):
+        return str(self.cfg.get("POT_ON") or "1").strip().lower() not in ("0", "off", "no", "false")
+
+    def capital(self):
+        return pot_num(self.cfg, "POT_CAPITAL")
+
+    def target(self):
+        return pot_num(self.cfg, "POT_TARGET")
+
+    # ---- state file (one per day)
+    def path(self):
+        return os.path.join(HOME, f"pot_{self.day}.json")
+
+    def _load(self, day):
+        self.day = day
+        try:
+            self.s = json.load(open(self.path()))
+        except Exception:  # noqa
+            self.s = {}
+        self.s.setdefault("status", "WATCHING")
+        self.s.setdefault("log", [])
+        self.s["day"] = day
+
+    def save(self):
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            json.dump(self.s, open(self.path(), "w"), default=str)
+        except OSError:
+            pass
+
+    def log(self, msg):
+        self.s["log"] = (self.s.get("log") or [])[-29:] + [{"time": now().strftime("%H:%M:%S"), "msg": msg}]
+        self.save()
+
+    # ---- the numbers: only from the saved paper books, nothing estimated
+    def snapshot(self):
+        app, snap, today = self.app, self.app.book.snapshot(), now().date().isoformat()
+        real, rows, blind = 0.0, [], []
+
+        def live(sym):
+            q = snap.get(sym) or {}
+            if q.get("p") and q.get("recv") and time.time() - q["recv"] <= 20 and q.get("src") in LIVE_SRC:
+                return q["p"]
+            return None
+
+        def add(acct, sym, inv, unreal):
+            rows.append({"account": acct, "sym": sym, "invested": round(inv, 2), "unrealized": None if unreal is None else round(unreal, 2)})
+            if unreal is None:
+                blind.append(f"{sym} ({acct}): no fresh live price")
+
+        def guard(name, fn):
+            try:
+                fn()
+            except Exception as e:  # noqa
+                blind.append(f"{name}: {scrub(e, app.cfg)}"[:120])
+
+        def swing():
+            nonlocal real
+            P = app.paper.s
+            real += sum(t.get("pnl") or 0 for t in P.get("trades") or [] if str(t.get("closed"))[:10] == today)
+            for sym, p in (P.get("pos") or {}).items():
+                l = live(sym)
+                bc = ((p.get("buy_costs") or {}).get("total")) or 0
+                u = None if l is None else (l - p["avg"]) * p["qty"] - bc - (app.paper.costs("SELL", l, p["qty"]).get("total") or 0)
+                add("Trend + Breakout Swing", sym, p["avg"] * p["qty"], u)
+
+        def intraday(eng, label):
+            nonlocal real
+            real += sum(t.get("net") or 0 for t in eng.acct.get("closed") or [] if str(t.get("closed"))[:10] == today)
+            for sym, o in (eng.acct.get("open") or {}).items():
+                l, long_ = live(sym), o.get("dir") == "LONG"
+                u = None if l is None else (l - o["entry"]) * o["qty"] * (1 if long_ else -1) - o.get("entry_fee", 0) - eng.cost("SELL" if long_ else "BUY", l, o["qty"])
+                add(label, sym, o["entry"] * o["qty"], u)
+
+        def fib():
+            nonlocal real
+            fs = app.fs
+            real += sum(t.get("net") or 0 for t in fs.s.get("closed") or [] if str(t.get("closed"))[:10] == today)
+            for sym, o in (fs.s.get("open") or {}).items():
+                l, long_ = live(sym), o.get("dir") == "LONG"
+                u = None if l is None else (l - o["entry"]) * o["left"] * (1 if long_ else -1) - o.get("entry_fee", 0) * o["left"] / max(1, o["qty"]) - fs.cost("SELL" if long_ else "BUY", l, o["left"])
+                add("Fibonacci swing", sym, o["entry"] * o["left"], u)
+
+        def chain():
+            nonlocal real
+            ch = app.chain_tr.s
+            real += sum(t.get("pnl") or 0 for t in ch.get("trades") or [] if str(t.get("exit_time") or t.get("entry_time"))[:10] == today)
+            o = ch.get("open")
+            if o:
+                q = snap.get(o["sym"]) or {}
+                l = q.get("bid") or q.get("p")
+                u = None
+                if l and q.get("recv") and time.time() - q["recv"] <= 20:
+                    tc = trade_costs(getattr(app.chain_tr, "rules", DEFAULT_CHARGES), getattr(app.chain_tr, "broker", "SHOONYA"), "OPT", o["entry"], l, o["qty"])
+                    ch_ = tc["charges"] if tc["charges"] is not None else sum(v for v in tc["components"].values() if v)
+                    u = tc["gross"] - ch_
+                add("AI Option Chain", o.get("tsym") or o["sym"], o["entry"] * o["qty"], u)
+
+        def spread():
+            nonlocal real
+            so = app.opt.s or {}
+            real += sum(t.get("pnl") or 0 for t in so.get("trades") or [] if str(t.get("closed"))[:10] == today)
+            o = so.get("open")
+            if o:
+                v = app.opt.values()
+                u = None if not v else (v["close_value"] - o["debit"]) * o["qty"] - 80
+                add("NIFTY debit spread", o.get("name"), (o.get("debit") or 0) * (o.get("qty") or 0), u)
+
+        guard("swing", swing)
+        guard("5-minute low-volume", lambda: intraday(app.lv, "5-minute low-volume"))
+        if getattr(app, "fno", None) is not None:
+            guard("F&O desk", lambda: intraday(app.fno, "F&O desk"))
+        guard("fibonacci", fib)
+        guard("option chain", chain)
+        guard("spread", spread)
+        unreal = round(sum(r["unrealized"] for r in rows if r["unrealized"] is not None), 2)
+        inv = round(sum(r["invested"] for r in rows), 2)
+        out = {"realized": round(real, 2), "unrealized": unreal, "net": round(real + unreal, 2), "invested": inv, "rows": rows, "blind": blind, "at": now().strftime("%H:%M:%S")}
+        self.snap, self.snap_at = out, time.time()
+        return out
+
+    def current(self):
+        return self.snap if self.snap and time.time() - self.snap_at < 3 else self.snapshot()
+
+    def room(self):
+        return max(0.0, self.capital() - self.current()["invested"])
+
+    # ---- which strategy has earned the right to trade (real saved results only)
+    def ranking(self):
+        if time.time() - self.rank_at < 300 and self.rank:
+            return self.rank
+        try:
+            pv = portfolio_view(self.app)
+            need = int(pot_num(self.cfg, "POT_JUDGE_TRADES"))
+            R = []
+            for a in pv["accounts"]:
+                judged = a["trades"] >= need
+                R.append({"key": a["key"], "name": a["name"], "trades": a["trades"], "net": a["realized"], "win_rate": a["win_rate"],
+                          "blocked": bool(judged and a["realized"] < 0),
+                          "note": (f"lost Rs {-a['realized']:,.0f} over {a['trades']} closed trades - no new entries until its record turns positive" if judged and a["realized"] < 0
+                                   else f"only {a['trades']} closed trades so far (judged after {need})" if not judged else "record is positive")})
+            R.sort(key=lambda r: (r["trades"] >= need and r["net"] > 0, r["net"]), reverse=True)
+            self.rank, self.rank_at = R, time.time()
+        except Exception as e:  # noqa
+            self.errors.append(f"ranking: {scrub(e, self.app.cfg)}"[:150])
+        return self.rank
+
+    def held_by(self, sym):
+        """Which strategy already holds this stock (one stock, one strategy at a time)."""
+        app = self.app
+        try:
+            if sym in (app.lv.acct.get("open") or {}):
+                return "lowvol"
+            if getattr(app, "fno", None) is not None and sym in (app.fno.acct.get("open") or {}):
+                return "fnodesk"
+            if sym in (app.fs.s.get("open") or {}):
+                return "fibswing"
+            if sym in (app.paper.s.get("pos") or {}):
+                return "stocks"
+        except Exception:  # noqa
+            pass
+        return None
+
+    def gate(self, who, sym=None, direction=None):
+        """Reason a strategy may NOT open a new trade right now, or None."""
+        if not self.on():
+            return None
+        if sym:
+            h = self.held_by(sym)
+            if h and h != who:
+                return f"{sym} is already held by another strategy ({h}) - all strategies work together: one stock, one position"
+        if direction and who != "fnodesk":
+            fn = getattr(self.app, "fno", None)
+            b = (fn.breadth if fn is not None else None) or {}
+            if b.get("locked") and b.get("side") in (1, -1) and (direction == "LONG") != (b["side"] > 0):
+                return f"against today's market side ({'BULLISH' if b['side'] > 0 else 'BEARISH'} by advances/declines) - every strategy trades the same side"
+        st = self.s.get("status")
+        if st == "DONE":
+            return f"the day's profit was banked at {str(self.s.get('done_at') or '')[-8:-3]} - no new trade today"
+        if st == "ASKING":
+            return "waiting for your answer on booking today's profit - no new trade meanwhile"
+        for r in self.ranking():
+            if r["key"] == who and r["blocked"]:
+                return r["note"]
+        return None
+
+    def fit_qty(self, px, qty):
+        if not self.on() or px <= 0:
+            return qty
+        return max(0, min(int(qty), int(self.room() * 0.98 // px)))
+
+    def entry_block(self, who, notional):
+        g = self.gate(who)
+        if g:
+            return g
+        if self.on() and notional > self.room() + 0.5:
+            snap = self.current()
+            return f"the Rs {self.capital():,.0f} pot has only Rs {self.room():,.0f} free (Rs {snap['invested']:,.0f} is in open trades); this needs Rs {notional:,.0f}"
+        return None
+
+    # ---- first start with the new pot: every paper account is cut down to the pot size
+    def migrate(self):
+        cap, app, done = self.capital(), self.app, []
+        if not self.on():
+            return done
+        for name, d, ck in (("stocks", app.paper.s, None), ("5-minute", app.lv.acct, None), ("F&O", getattr(app, "fno", None) and app.fno.acct, None), ("Fibonacci", app.fs.s, None)):
+            if not d or not d.get("start") or abs(float(d["start"]) - cap) < 0.5:
+                continue
+            delta = cap - float(d["start"])
+            d["start"], d["cash"] = cap, float(d.get("cash") or 0) + delta
+            done.append(f"{name} {delta + cap - delta:,.0f} -> {cap:,.0f}")
+        if done:
+            app.paper.save(); app.lv.save(); app.fs.save()
+            if getattr(app, "fno", None) is not None:
+                app.fno.save()
+            self.log("start capital of every paper account set to the shared pot: " + "; ".join(done))
+        return done
+
+    # ---- closing everything
+    def close_everything(self, why):
+        app, n, snap = self.app, 0, self.app.book.snapshot()
+        px = lambda sym, fb: (snap.get(sym) or {}).get("p") or fb
+        for eng in (app.lv, getattr(app, "fno", None)):
+            if eng is None:
+                continue
+            for sym in list(eng.acct.get("open") or {}):
+                try:
+                    eng.manage(sym, px(sym, eng.acct["open"][sym]["entry"]), ts_exit=True); n += 1
+                except Exception as e:  # noqa
+                    self.errors.append(f"close {sym}: {scrub(e, app.cfg)}"[:150])
+        for sym in list((app.fs.s.get("open") or {})):
+            try:
+                app.fs.manage(sym, px(sym, app.fs.s["open"][sym]["entry"]), True); n += 1
+            except Exception as e:  # noqa
+                self.errors.append(f"close {sym}: {scrub(e, app.cfg)}"[:150])
+        try:
+            n += app.trader.close_all_paper(why)
+        except Exception as e:  # noqa
+            self.errors.append(f"close swing: {scrub(e, app.cfg)}"[:150])
+        try:
+            n += app.chain_tr.close_all(why)
+        except Exception as e:  # noqa
+            self.errors.append(f"close options: {scrub(e, app.cfg)}"[:150])
+        try:
+            if (app.opt.s or {}).get("open"):
+                v = app.opt.values()
+                if v:
+                    app.opt.exit(v["close_value"], why); n += 1
+        except Exception as e:  # noqa
+            self.errors.append(f"close spread: {scrub(e, app.cfg)}"[:150])
+        return n
+
+    def _finish(self, by, net_before):
+        n = self.close_everything("profit target reached - everything closed" + (" by you" if by == "you" else " (no answer in time)"))
+        snap = self.snapshot()
+        self.s.update(status="DONE", done_at=now().isoformat(timespec="seconds"), done_by=by, banked=snap["realized"], closed_n=n, still_open=len(snap["rows"]))
+        self.log(f"CLOSED {n} position(s) ({'you pressed Close' if by == 'you' else 'no answer in time'}): net before closing Rs {net_before:+,.0f}, booked today Rs {snap['realized']:+,.0f} after all charges. No new trade today.")
+        try:
+            self.app.notify("16VITAWS pot: profit banked", f"Closed {n} paper position(s). Booked today Rs {snap['realized']:+,.0f} net of all charges.")
+        except Exception:  # noqa
+            pass
+
+    def tick(self):
+        if not self.on():
+            return
+        t, ts = now(), time.time()
+        with self.lock:
+            if t.date().isoformat() != self.day:
+                self._load(t.date().isoformat())
+            if self.app.market != "OPEN" or t.weekday() >= 5 or ts - self._last < 1.5:
+                return
+            self._last = ts
+            snap = self.snapshot()
+            net, tgt, st = snap["net"], self.target(), self.s.get("status")
+            self.s["peak"] = max(self.s.get("peak") or 0, net)
+            if st == "DONE":
+                return
+            ans = self.s.pop("answer", None)
+            if ans == "close":
+                return self._finish("you", net)
+            if ans == "keep" and st == "ASKING":
+                mins = pot_num(self.cfg, "POT_KEEP_MIN")
+                self.s.update(status="SNOOZED", snooze_until=ts + mins * 60, deadline=None)
+                self.log(f"you chose to keep trading - I ask again in {mins:g} minutes if the net profit is still Rs {tgt:,.0f} or more")
+                return
+            if st == "ASKING":
+                if ts >= (self.s.get("deadline") or 0):
+                    if net >= tgt:
+                        return self._finish("timeout", net)
+                    self.s.update(status="WATCHING", deadline=None)
+                    self.log(f"no answer, but the net profit fell to Rs {net:+,.0f} (below Rs {tgt:,.0f}) - nothing closed, watching again")
+                return
+            if st == "SNOOZED" and ts < (self.s.get("snooze_until") or 0):
+                return
+            if net >= tgt:
+                secs = int(pot_num(self.cfg, "POT_ASK_SECS"))
+                self.s.update(status="ASKING", asked_at=ts, deadline=ts + secs)
+                self.log(f"net profit Rs {net:+,.0f} reached the Rs {tgt:,.0f} target - asking you; if there is no answer in {secs} s and it is still at or above the target, everything is closed")
+                try:
+                    self.app.notify("16VITAWS: close all and bank the profit?", f"Net profit Rs {net:+,.0f}. Open the portal and press Close all. No answer in {secs} s = closes automatically.")
+                except Exception:  # noqa
+                    pass
+            elif st == "SNOOZED":
+                self.s.update(status="WATCHING")
+
+    def command(self, path):
+        with self.lock:
+            if not self.on():
+                return {"ok": False, "msg": "the daily pot is switched off (POT_ON=0)"}
+            if self.s.get("status") == "DONE":
+                return {"ok": True, "msg": "already closed for today"}
+            if path == "/pot/close":
+                self.s["answer"] = "close"
+            elif path == "/pot/keep":
+                if self.s.get("status") != "ASKING":
+                    return {"ok": False, "msg": "nothing is being asked right now"}
+                self.s["answer"] = "keep"
+            else:
+                return {"ok": False, "msg": "unknown command"}
+            self.save()
+            return {"ok": True, "msg": "received - done within a couple of seconds"}
+
+    def view(self):
+        with self.lock:
+            snap = self.current()
+            cap, tgt = self.capital(), self.target()
+            dl = self.s.get("deadline")
+            return {"on": self.on(), "day": self.day, "capital": cap, "target": tgt, "status": self.s.get("status"), "net": snap["net"], "realized": snap["realized"],
+                    "unrealized": snap["unrealized"], "invested": snap["invested"], "free": round(max(0.0, cap - snap["invested"]), 2),
+                    "over": round(max(0.0, snap["invested"] - cap), 2), "progress_pct": round(max(0.0, min(100.0, snap["net"] / tgt * 100)), 1) if tgt else None,
+                    "ask_seconds_left": max(0, int(dl - time.time())) if dl and self.s.get("status") == "ASKING" else None, "ask_secs": int(pot_num(self.cfg, "POT_ASK_SECS")), "keep_min": pot_num(self.cfg, "POT_KEEP_MIN"),
+                    "done_at": self.s.get("done_at"), "done_by": self.s.get("done_by"), "banked": self.s.get("banked"), "closed_n": self.s.get("closed_n"),
+                    "snooze_until": self.s.get("snooze_until"), "rows": snap["rows"], "blind": snap["blind"], "ranking": self.ranking(), "log": (self.s.get("log") or [])[-8:],
+                    "errors": self.errors[-3:], "at": snap["at"],
+                    "rules": [f"Only Rs {cap:,.0f} in total, shared by every paper strategy - open trades together can never be worth more",
+                              f"When the NET profit (every charge deducted) reaches Rs {tgt:,.0f} you are asked: close everything and bank it?",
+                              f"No answer in {int(pot_num(self.cfg, 'POT_ASK_SECS'))} seconds and the profit is still at or above Rs {tgt:,.0f} -> everything is closed and no new trade opens that day",
+                              "A strategy that has lost money over its first 10 closed trades gets no new entries"]}
+
 class App:
     def __init__(self, cfg):
         import requests
+        if str(cfg.get("POT_ON") or "1").strip().lower() not in ("0", "off", "no", "false"):
+            for k in ("PAPER_CAPITAL", "LV_CAPITAL", "FS_CAPITAL", "FNO_CAPITAL"):
+                cfg[k] = str(int(pot_num(cfg, "POT_CAPITAL")))
         self.cfg, self.req = cfg, requests
         self.site = (cfg.get("VISION_SITE") or "https://16vitaws.github.io/market-scanner").rstrip("/")
         self.broker = (cfg.get("BROKER") or "SHOONYA").upper()
         self.charges = load_charges()
         self.book, self.safety = Book(), Safety(cfg)
-        self.paper = Paper(cfg.get("PAPER_CAPITAL") or 100000, cost_pct=cfgv(cfg, "PAPER_COST_PCT"),
+        self.paper = Paper(cfg.get("PAPER_CAPITAL") or 15000, cost_pct=cfgv(cfg, "PAPER_COST_PCT"),
                            costs=lambda side, p, q: side_costs(self.charges, self.broker, "EQ_DELIVERY", side, p, q))
         self.journal = Journal()
         self.resync, self.recon, self.gaps, self.funds, self.report = {}, {}, [], None, None
@@ -5375,6 +5749,12 @@ class App:
         self.fs = FibSwing(cfg, self.book, self.charges, self.broker, app=self)
         self.fno = FnoDesk(cfg, self.book, self.charges, self.broker, app=self)
         self.trader.defer = self.lv.priority_for
+        self.pot = DayPot(cfg, self)
+        self.trader.pot, self.chain_tr.pot, self.opt.pot = self.pot, self.pot, self.pot
+        try:
+            self.pot.migrate()
+        except Exception as e:  # noqa
+            self.pot.errors.append(f"migrate: {scrub(e, cfg)}"[:150])
         self.bn = BinanceLink()
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
@@ -5387,6 +5767,7 @@ class App:
         while True:
             try:
                 self.fno.refresh_universe(self.req)
+                self.fno.auto_pick()
                 w = tuple(self.fno.watch_syms())
                 if w and w != subscribed and self.feed and getattr(self.feed, "state", "") == "LIVE":
                     self.fno.subscribe(); subscribed = w
@@ -5757,6 +6138,10 @@ class App:
                 self.fno.step(self.market)
             except Exception as e:  # noqa
                 self.fno.errors.append(f"step: {scrub(e, self.cfg)}"[:200])
+            try:
+                self.pot.tick()
+            except Exception as e:  # noqa
+                self.pot.errors.append(f"tick: {scrub(e, self.cfg)}"[:200])
             for s, q in self.book.snapshot().items():                     # act on every symbol that ticked since last pass
                 if q.get("recv") != seen.get(s):
                     seen[s] = q.get("recv")
