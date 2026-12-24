@@ -4,7 +4,7 @@
 (function(){
 'use strict';
 if(typeof SECTIONS==='undefined'||typeof R==='undefined')return;
-SECTIONS.push(['fnodesk','F&O desk','🎯']);
+SECTIONS.push(['fnodesk','One desk (auto)','🎯']);
 const um=MODULES.find(m=>m[0]==='univ');if(um)um[3].push('fnodesk');
 const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const N=(x,d=2)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -27,7 +27,7 @@ function picker(F){
  <div class="row" style="gap:5px;margin-top:6px;max-height:170px;overflow:auto">${list.map(s=>`<button class="btn sm ${sel.has(s)?'':'grey'}" data-add="${E(s)}">${sel.has(s)?'✔ ':''}${E(s)}</button>`).join('')||'<span class="mut">no match</span>'}</div>
  <p class="mut" style="font-size:12px">${sel.size} of ${max} chosen · ${(F.universe||[]).length} F&amp;O stocks · list source: ${E(F.universe_src)}. Choose few, liquid stocks: each one needs its history loaded from Shoonya.</p>`}
 
-function liveHtml(F,ch){
+function liveHtml(F,ch,L){
  const s=F.stats||{},T=F.settings||{},cap=+T.FNO_CAPITAL||15000;
  const used=(F.last_scan||{}).note?'':'';
  const rows=(F.rows||[]).map(r=>`<tr><td><b>${E(r.sym)}</b></td><td class="${STC[r.state]||''}"><b>${E(r.state)}</b></td><td class="num">${r.score==null?'—':r.score+'/100'}</td><td class="${BIASC[r.bias]||'mut'}">${E(r.bias||'—')}${r.suspicious?' ⚠':''}</td><td>${E(r.reason)}${(r.rejected||[]).slice(-2).map(x=>'<br><small class="mut">'+E(x)+'</small>').join('')}</td><td><button class="btn sm ${X.sym===r.sym?'':'grey'}" data-chart="${E(r.sym)}">chart</button></td></tr>`).join('');
@@ -44,10 +44,24 @@ function liveHtml(F,ch){
  ${(F.errors||[]).length?'<p class="mut" style="font-size:12px">Notes: '+F.errors.map(E).join(' · ')+'</p>':''}</div>`;
  const ed=F.eod||{};
  const eodCard=`<div class="card"><h3>End-of-day review <span class="tag ${ed.final?'PAPER':''}">${ed.final?'FINAL':'so far today'}</span></h3><div class="row">${pill('Trades',ed.trades==null?'—':ed.trades)}${pill('Wins / losses',(ed.wins||0)+' / '+(ed.losses||0))}${pill('Net ₹',S(ed.net),C(ed.net))}${pill('Gross ₹',S(ed.gross))}${pill('Charges ₹',N(ed.charges))}${pill('Average R',ed.avg_r==null?'—':S(ed.avg_r))}${pill('Still open',ed.open_positions||0)}</div>${(ed.tips||[]).map(x=>`<div style="margin-top:8px"><b>${E(x.title)}</b><br><span class="mut">${E(x.text)}</span></div>`).join('')||'<p class="mut">Nothing to review yet.</p>'}<p class="mut" style="font-size:12px;margin-top:8px">${E(ed.note||'')}</p></div>`;
+ const au=F.auto||{},PT=(L&&L.pot)||null,FS=(L&&L.fibswing)||{};
+ const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+ const fopen=(FS.open||[]).map(o=>`<tr><td>Fibonacci</td><td><b>${E(o.sym)}</b></td><td>${E(o.dir)}</td><td class="num">${o.left}</td><td class="num">${N(o.entry)}</td><td class="num neg">${N(o.sl)}</td><td class="num pos">${N(o.tp2)}</td></tr>`).join('');
+ const fclosed=(FS.closed||[]).filter(t=>String(t.closed).slice(0,10)===today).map(t=>`<tr><td>${E(String(t.closed).slice(11,16))}</td><td>Fibonacci</td><td><b>${E(t.sym)}</b></td><td>${E(t.dir)}</td><td class="num">${t.qty}</td><td class="num">${N(t.entry)}</td><td class="num">${N(t.exit)}</td><td>${E(t.exit_reason)}</td><td class="num ${C(t.net)}">${S(t.net)}</td></tr>`).join('');
+ const fnoOpen=(F.positions||[]).map(p=>`<tr><td>F&amp;O / 5-min</td><td><b>${E(p.sym)}</b></td><td>${E(p.dir)}</td><td class="num">${p.qty}</td><td class="num">${N(p.entry)}</td><td class="num neg">${N(p.stop)}</td><td class="num pos">${N(p.target)}</td></tr>`).join('');
+ const fnoClosed=(F.trades||[]).slice().reverse().map(t=>`<tr><td>${E(String(t.closed).slice(11,16))}</td><td>F&amp;O / 5-min</td><td><b>${E(t.sym)}</b></td><td>${E(t.dir)}</td><td class="num">${t.qty}</td><td class="num">${N(t.entry)}</td><td class="num">${N(t.exit)}</td><td>${E(t.exit_reason)}</td><td class="num ${C(t.net)}">${S(t.net)}</td></tr>`).join('');
+ const picks=(F.selected||[]).map(x=>`<li><b>${E(x)}</b> <span class="mut">${E((au.why||{})[x]||(au.pinned?'chosen by you':''))}</span></li>`).join('');
+ const oneCard=`<div class="card"><h3>One desk: F&amp;O + 5-minute + Fibonacci, one pot, one market side ${au.on&&!au.pinned&&!au.stopped?'<span class="tag PAPER">AUTO</span>':'<span class="tag">'+(au.pinned?'YOUR LIST':au.stopped?'STOPPED':'auto off')+'</span>'}</h3>
+  ${PT&&PT.on?`<div class="row">${pill('Pot ₹',N(PT.capital,0))}${pill('In open trades ₹',N(PT.invested,0))}${pill('Free ₹',N(PT.free,0))}${pill('Net today ₹',S(PT.net),C(PT.net))}${pill('Target ₹',N(PT.target,0))}${pill('Pot status',E(PT.status),PT.status==='DONE'?'pos':PT.status==='ASKING'?'neg':'')}</div>`:'<p class="mut">Pot data not available (older runner).</p>'}
+  <p class="mut" style="font-size:12px">The F&amp;O desk and the 5-minute strategy are the SAME rule, so they are merged: the desk picks the F&amp;O stocks itself after the 09:20 market side (stocks already moving the same way as the market). Fibonacci shares the same pot, never holds a stock another strategy holds, and trades only the market side. ${E(au.note||'')}</p>
+  ${picks?`<ul style="columns:2;line-height:1.5">${picks}</ul>`:'<p class="mut">No stock picked yet - the desk waits for the 09:20 market side.</p>'}
+  <div class="row"><button class="btn sm" id="fnAuto">↺ Back to AUTO choosing</button></div>
+  <h4 style="margin:10px 0 2px">All open paper trades (every strategy)</h4><div style="overflow:auto"><table><thead><tr><th>Strategy</th><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Target</th></tr></thead><tbody>${fnoOpen+fopen||'<tr><td colspan="7" class="mut">Nothing open.</td></tr>'}</tbody></table></div>
+  <h4 style="margin:10px 0 2px">All closed trades today (every strategy)</h4><div style="overflow:auto"><table><thead><tr><th>Time</th><th>Strategy</th><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Exit</th><th>Why</th><th class="num">Net ₹</th></tr></thead><tbody>${fnoClosed+fclosed||'<tr><td colspan="9" class="mut">No closed trade yet today.</td></tr>'}</tbody></table></div></div>`;
  const bd=F.breadth||{};
  const tot=Math.max(1,(bd.up||0)+(bd.down||0)+(bd.flat||0));
  const bcard=`<div class="card"><h3>Market side today (advances vs declines in F&amp;O stocks, taken at 09:20)</h3>${bd.locked?`<div style="display:flex;height:16px;border-radius:4px;overflow:hidden;max-width:560px;margin:6px 0"><div style="background:#1D9E75;width:${bd.up/tot*100}%"></div><div style="background:#999;width:${bd.flat/tot*100}%"></div><div style="background:#E24B4A;width:${bd.down/tot*100}%"></div></div><p><b class="${bd.side>0?'pos':bd.side<0?'neg':'mut'}">${bd.side>0?'BULLISH - only buys':bd.side<0?'BEARISH - only sells':'UNDECIDED - no trade today'}</b> &middot; ${bd.up} up, ${bd.down} down, ${bd.flat} unchanged of ${bd.counted} stocks (${bd.pct_up}% advancing) &middot; ${E(bd.note)}</p>`:`<p class="${bd.status==='DATA UNAVAILABLE'?'neg':'mut'}"><b>${E(bd.status||'WAITING')}</b> - ${E(bd.note||'')}</p>`}<p class="mut" style="font-size:12px">Side used for trades now: <b>${E(F.side_src||'NIFTY')}</b>${F.breadth_sub?' &middot; '+E(F.breadth_sub):''}. Rule: 55% or more advancing = bullish, 45% or less = bearish, in between = no trade.</p></div>`;
- return bcard+`<div class="card"><div class="row">${pill('Status',F.running?'STARTED':'NOT STARTED',F.running?'pos':'neg')}${pill('Capital ₹',N(cap,0))}${pill('Trades today',((F.stats||{}).trades||0)+' / '+(T.FNO_MAX_TRADES||3))}${pill('Net ₹',S(s.net),C(s.net))}${pill('Unrealised ₹',S(s.unrealised),C(s.unrealised))}${pill('Win rate',s.win_rate==null?'—':s.win_rate+'%')}${pill('Charges ₹',N(s.charges))}${pill('Equity ₹',N(s.equity))}</div></div>
+ return oneCard+bcard+`<div class="card"><div class="row">${pill('Status',F.running?'STARTED':'NOT STARTED',F.running?'pos':'neg')}${pill('Capital ₹',N(cap,0))}${pill('Trades today',((F.stats||{}).trades||0)+' / '+(T.FNO_MAX_TRADES||3))}${pill('Net ₹',S(s.net),C(s.net))}${pill('Unrealised ₹',S(s.unrealised),C(s.unrealised))}${pill('Win rate',s.win_rate==null?'—':s.win_rate+'%')}${pill('Charges ₹',N(s.charges))}${pill('Equity ₹',N(s.equity))}</div></div>
  <div class="card"><h3>What the desk is doing with your stocks</h3><div style="overflow:auto"><table><thead><tr><th>Stock</th><th>State</th><th class="num">Score</th><th>Big players</th><th>Why / why not</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="mut">Choose stocks above and press Save.</td></tr>'}</tbody></table></div></div>
  <div class="card"><h3>Open paper positions</h3><div style="overflow:auto"><table><thead><tr><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Target</th><th class="num">Risk ₹</th><th class="num">Reward ₹</th><th class="num">Score</th></tr></thead><tbody>${pos||'<tr><td colspan="9" class="mut">No open paper position.</td></tr>'}</tbody></table></div>
  <h3>Today's closed trades</h3><div style="overflow:auto"><table><thead><tr><th>Closed</th><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Exit</th><th>Why exit</th><th class="num">Charges ₹</th><th class="num">Net ₹</th></tr></thead><tbody>${trades||'<tr><td colspan="9" class="mut">No closed trade yet today.</td></tr>'}</tbody></table></div></div>
@@ -82,6 +96,7 @@ function chartHtml(d){
  else if(plan&&d.state==='SETUP'){svg+=hl(plan.entry,'#4ea8ff','PLAN entry',1)+hl(plan.stop,'#ff5d5d','stop',1)+hl(plan.t['1:3']||plan.t[Object.keys(plan.t)[1]],'#3ddc97','target',1)}
  const mark=(ts,p,lab,col,up,tt)=>{const i=idx(ts);if(i==null)return '';const cx=x(i),cy=y(p),s=up?`${cx},${cy+2} ${cx-6},${cy+13} ${cx+6},${cy+13}`:`${cx},${cy-2} ${cx-6},${cy-13} ${cx+6},${cy-13}`;return `<polygon points="${s}" fill="${col}" stroke="#fff" stroke-width=".8"><title>${E(tt)}</title></polygon><text x="${cx}" y="${up?cy+25:cy-16}" fill="${col}" font-size="10" font-weight="800" text-anchor="middle">${lab}</text>`};
  (d.trades||[]).forEach(t=>{const L=t.dir==='LONG';svg+=mark(t.opened_t,t.entry,L?'BUY':'SELL SHORT',L?'#3ddc97':'#ff5d5d',L,`${L?'Bought':'Sold short'} ${t.qty} @ ${t.entry}`)+mark(t.closed_t,t.exit,(t.exit_reason==='TARGET'?'TARGET ':t.exit_reason+' ')+S(t.net),t.net>=0?'#3ddc97':'#ff5d5d',!L,`Exit ${t.exit_reason} @ ${t.exit}: ${S(t.net)}`)});
+ (d.others||[]).forEach(t=>{const L=t.dir==='LONG',col=t.strategy==='Fibonacci'?'#c084fc':'#4ea8ff';svg+=mark(t.opened_t,t.entry,t.strategy.toUpperCase()+(L?' BUY':' SELL'),col,L,`${t.strategy}: ${L?'bought':'sold short'} ${t.qty} @ ${t.entry}`);if(t.closed_t&&t.exit!=null)svg+=mark(t.closed_t,t.exit,t.strategy+' exit '+S(t.net),t.net>=0?'#3ddc97':'#ff5d5d',!L,`${t.strategy} exit ${t.why} @ ${t.exit}: ${S(t.net)}`)});
  if(pos){const L=pos.dir==='LONG';svg+=mark(pos.opened_t,pos.entry,L?'BUY':'SELL SHORT','#4ea8ff',L,`${L?'Bought':'Sold short'} ${pos.qty} @ ${pos.entry} - open now`)}
  (d.smart.events||[]).forEach(e=>{const i=idx(e.t);if(i==null||i>=n)return;const col=e.side==='BUY'?'#3ddc97':e.side==='SELL'?'#ff5d5d':'#c9d3e0',lab=e.kind.startsWith('ABS')?'A':e.side==='BUY'?'B':e.side==='SELL'?'S':'?';
   svg+=`<circle cx="${x(i)}" cy="${H-62}" r="6" fill="${col}"><title>${e.hm} ${E(e.kind)}: ${E(e.note)}</title></circle><text x="${x(i)}" y="${H-59}" font-size="8" font-weight="800" text-anchor="middle" fill="#0b1220">${lab}</text>`});
@@ -112,9 +127,9 @@ R.fnodesk=async function(){
  const drawPicker=()=>{const F=X.F;if(!F)return;$('#fnPick',el).innerHTML=picker(F);$('#fnMsg',el).textContent=X.msg;wire()};
  const wireLive=()=>{$$('[data-chart]',el).forEach(b=>b.onclick=async()=>{X.sym=b.dataset.chart;X.ch=null;$('#fnChart',el).innerHTML=chartHtml(null);await loadChart();$('#fnChart',el).innerHTML=chartHtml(X.ch);$('#fnChartCard',el).scrollIntoView({behavior:'smooth'})})};
  if(!$('#fnPick',el)){
-  el.innerHTML=`<style>.pos{color:#2a9d8f}.neg{color:#d62828}</style><h1>F&amp;O desk <span class="tag PAPER">PAPER</span></h1><p class="sub">Choose F&amp;O stocks, press Start. It trades paper money only, with a small account, a tight stop and a big target, and shows on the chart why it chose each stock.</p>
+  el.innerHTML=`<style>.pos{color:#2a9d8f}.neg{color:#d62828}</style><h1>One desk <span class="tag PAPER">PAPER</span></h1><p class="sub">F&amp;O, 5-minute and Fibonacci in one place: one ₹15,000 pot, one market side, one chart. The desk chooses and starts by itself after 09:20; you can still pin your own stocks below.</p>
   <div id="fnRules"></div>
-  <div class="card"><h3>1. Choose your F&amp;O stocks</h3><div id="fnPick"><p class="mut">loading…</p></div>
+  <div class="card"><h3>Optional: pin your own F&amp;O stocks (switches auto-choosing off for today)</h3><div id="fnPick"><p class="mut">loading…</p></div>
   <div class="row" style="margin-top:8px"><button class="btn" id="fnSave">Save selection</button><button class="btn" id="fnStart">▶ Start algo (paper)</button><button class="btn sm grey" id="fnStop">■ Stop (no new trades)</button><span id="fnMsg" class="mut"></span></div></div>
   <div id="fnLive"></div>`;
   $('#fnSave',el).onclick=async()=>{X.msg='saving…';drawPicker();const r=await post('/fno/select',{symbols:[...X.sel]});X.msg=r.msg||'';drawPicker();paint(false)};
@@ -129,6 +144,6 @@ R.fnodesk=async function(){
   if(X.sym)await loadChart();
   $('#fnRules',el).innerHTML=`<div class="card"><h3>Your rules (enforced by the program)</h3><ul class="mut" style="line-height:1.6">${(F.rules||[]).map(r=>'<li>'+E(r)+'</li>').join('')}</ul><p class="mut" style="font-size:12px">${E(F.note)}</p></div>`;
   if(!$('#fnQ',el)||force)drawPicker();else{$('#fnMsg',el).textContent=X.msg}
-  $('#fnLive',el).innerHTML=liveHtml(F,X.ch);wireLive()};
+  $('#fnLive',el).innerHTML=liveHtml(F,X.ch,L);wireLive();const ab=$('#fnAuto',el);if(ab)ab.onclick=async()=>{const r=await post('/fno/auto',{});X.msg=r.msg||'';X.sel=null;paint(true)}};
  await paint(true);clearInterval(R.fnodesk.t);R.fnodesk.t=setInterval(()=>{const a=document.activeElement;if(a&&a.id==='fnQ')return;paint(false)},6000)};
 })();
