@@ -651,7 +651,7 @@ class _LiveFeed:                                               # test double for
 def _app(VL, monkeypatch, cfg=None):
     monkeypatch.setattr(VL, "OPT_FILE", os.path.join(VL.HOME, "o.json"))
     app = VL.App({"BROKER": "SHOONYA", "MODE": "PAPER", "MAX_ORDER_VALUE": "25000", "MAX_DAILY_LOSS": "2000", "MAX_ORDERS_PER_DAY": "3",
-                  "MAX_OPEN_POSITIONS": "3", **(cfg or {})})
+                  "MAX_OPEN_POSITIONS": "3", "POT_ONE_DESK": "0", **(cfg or {})})
     app.market, app.watch, app.tokens = "OPEN", ["NIFTY", "TCS"], {"26000": "NIFTY", "11536": "TCS"}
     app.feed = _LiveFeed(); app.trader.feed = app.feed
     app.refresh_chain = lambda: None
@@ -1061,3 +1061,11 @@ def test_pot_blocks_a_strategy_with_a_losing_record(VL, monkeypatch):
     why = app.pot.gate("lowvol")
     assert why and "lost Rs 300" in why and "10 closed trades" in why
     assert app.pot.gate("fnodesk") is None                                          # a strategy without enough record is not judged
+
+
+def test_one_desk_mode_keeps_the_other_strategies_quiet(VL, monkeypatch):
+    app = _app(VL, monkeypatch, {"POT_ONE_DESK": "1"})
+    assert "one-desk" in app.pot.gate("stocks") and "one-desk" in app.pot.gate("fibswing") and "one-desk" in (app.pot.entry_block("chain", 100.0) or "")
+    assert app.pot.gate("fnodesk") is None
+    app2 = _app(VL, monkeypatch, {"POT_ONE_DESK": "0"})
+    assert app2.pot.gate("stocks") is None

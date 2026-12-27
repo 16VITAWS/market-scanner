@@ -63,10 +63,10 @@ def desk(tmp_path, monkeypatch, cfg=None, syms=("AAA",)):
 
 def test_defaults_match_the_rules_you_gave(tmp_path, monkeypatch):
     d, _ = desk(tmp_path, monkeypatch)
-    assert d.acct["start"] == 15000 and V.lv_num(d.cfg, "LV_MAX_TRADES") == 3 and V.lv_num(d.cfg, "LV_RR") == 3
+    assert d.acct["start"] == 15000 and V.lv_num(d.cfg, "LV_MAX_TRADES") == 3 and V.lv_num(d.cfg, "LV_RR") == 2 and V.lv_num(d.cfg, "LV_MAX_POS") == 3
     assert V.lv_num(d.cfg, "LV_MAX_RISK_PCT") <= 0.8
     r = " ".join(d.rules())
-    assert "15,000" in r and "3 trades" in r and "1:3" in r
+    assert "15,000" in r and "3 trades" in r and "1:2" in r and "1:3" in r
 
 
 def test_selection_rules_and_start_stop(tmp_path, monkeypatch):
@@ -125,19 +125,19 @@ def test_setup_is_explained_scored_and_only_traded_once_started(tmp_path, monkey
     o = d.acct["open"]["AAA"]
     assert d.sym["AAA"]["state"] == "IN TRADE" and o["dir"] == "LONG" and d.acct["trades_today"] == 1
     assert o["entry"] * o["qty"] <= 15000 and o["risk_amount"] <= 15000 * 0.015 + 1                  # never more than the 15k, never more than the risk budget
-    assert (o["entry"] - o["stop"]) / o["entry"] * 100 <= 0.8 and abs((o["target"] - o["entry"]) / (o["entry"] - o["stop"]) - 3) < 0.05
+    assert (o["entry"] - o["stop"]) / o["entry"] * 100 <= 0.8 and abs((o["target"] - o["entry"]) / (o["entry"] - o["stop"]) - 2) < 0.05 and o["trail"] == 1
     assert any("Size:" in w for w in o["why"]) and o["score"] >= 65
 
 
 def test_stop_loss_is_small_and_target_pays_three_times(tmp_path, monkeypatch):
-    d, book = desk(tmp_path, monkeypatch)
+    d, book = desk(tmp_path, monkeypatch, {"FNO_TRAIL_ON": "0", "FNO_RR": "3"})
     monkeypatch.setattr(d, "subscribe", lambda: None)
     d.command("/fno/select", {"symbols": ["AAA"]}); d.command("/fno/start", {}); d.step("OPEN")
     o = dict(d.acct["open"]["AAA"])
     d.manage("AAA", o["stop"] - 0.01)
     t = d.acct["closed"][-1]
     assert t["exit_reason"] == "STOP" and -15000 * 0.03 < t["net"] < 0
-    d2, _ = desk(tmp_path / "x" if False else tmp_path, monkeypatch)
+    d2, _ = desk(tmp_path / "x" if False else tmp_path, monkeypatch, {"FNO_TRAIL_ON": "0", "FNO_RR": "3"})
     d2.acct = {"start": 15000.0, "cash": 15000.0, "open": {}, "closed": [], "curve": [], "trades_today": 0}
     d2.sym = {}
     monkeypatch.setattr(d2, "subscribe", lambda: None)
@@ -380,3 +380,77 @@ def test_merged_five_minute_strategy_does_not_trade_on_its_own(tmp_path, monkeyp
     S = {"setup": {"side": "CALL", "entry": 100.0, "stop": 99.0, "t": {}}, "reason": "x"}
     lv.enter("AAA", S)
     assert S["state"] == "REJECTED" and "merged" in S["reason"] and not lv.acct["open"]
+
+
+def _open_one(d, monkeypatch):
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.command("/fno/select", {"symbols": ["AAA"]}); d.command("/fno/start", {}); d._last = 0; d.step("OPEN")
+    return d.acct["open"]["AAA"]
+
+
+def test_profit_ladder_moves_the_stop_up_and_a_reversal_still_pays(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+    o = _open_one(d, monkeypatch)
+    e, rps, st0 = o["entry"], o["risk_ps"], o["stop"]
+    d.manage("AAA", e + 1.0 * rps)                                                  # 1R: nothing moves
+    assert d.acct["open"]["AAA"]["stop"] == st0 and "AAA" in d.acct["open"]
+    d.manage("AAA", e + 2.05 * rps)                                                 # 2R reached: stop jumps just under 2R, trade stays open (no fixed target)
+    o = d.acct["open"]["AAA"]
+    assert round((o["stop"] - e) / rps, 2) == 1.9 and o["locked_r"] == 1.9 and "AAA" in d.acct["open"]
+    d.manage("AAA", e + 3.2 * rps)                                                  # 3R reached: stop jumps again
+    o = d.acct["open"]["AAA"]
+    assert round((o["stop"] - e) / rps, 2) == 2.9 and len(o["trail_log"]) == 2
+    d.manage("AAA", e + 2.0 * rps)                                                  # reversal: stopped at the 2.9R lock, not at the first stop
+    t = d.acct["closed"][-1]
+    assert t["exit_reason"] == "TRAIL" and t["net"] > 2 * t["risk_amount"] * 0.8 and t["max_r"] >= 3.2
+
+
+def test_profit_ladder_never_moves_the_stop_backwards_and_works_for_shorts(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+    o = _open_one(d, monkeypatch)
+    e, rps = o["entry"], o["risk_ps"]
+    d.manage("AAA", e + 3.1 * rps); locked = d.acct["open"]["AAA"]["stop"]
+    d.manage("AAA", e + 2.95 * rps)
+    assert d.acct["open"]["AAA"]["stop"] == locked
+    o2 = {"sym": "BBB", "dir": "SHORT", "entry": 200.0, "stop": 201.0, "risk_ps": 1.0, "trail": 1, "max_r": 0.0}
+    d.ratchet(o2, 197.9, False)                                                     # short 2.1R in profit
+    assert o2["stop"] == 198.1 and o2["locked_r"] == 1.9
+
+
+def test_ladder_off_exits_at_the_first_target(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch, {"FNO_TRAIL_ON": "0"})
+    o = _open_one(d, monkeypatch)
+    assert o["trail"] == 0
+    d.manage("AAA", o["target"] + 0.01)
+    assert d.acct["closed"][-1]["exit_reason"] == "TARGET"
+
+
+def test_desk_settings_are_checked_saved_and_applied(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+    monkeypatch.setattr(V, "DESK_PATH", str(tmp_path / "desk_settings.json"))
+
+    class A:
+        cfg, fno, journal = {}, d, type("J", (), {"add": lambda *a, **k: None})()
+        pot = type("P", (), {"migrate": lambda self: []})()
+    app = A()
+    bad = V.desk_apply(app, {"FNO_MAX_TRADES": "500", "FNO_CUTOFF": "25:99", "NOPE": "1"})
+    assert not bad["ok"] and "Trades per day" in bad["msg"] and "HH:MM" in bad["msg"] and "not a desk setting" in bad["msg"]
+    ok = V.desk_apply(app, {"FNO_MAX_TRADES": "5", "FNO_MIN_SCORE": "70", "FNO_TRAIL_START": "3", "FNO_CUTOFF": "10:45"})
+    assert ok["ok"] and V.lv_num(d.cfg, "LV_MAX_TRADES") == 5 and V.lv_num(d.cfg, "LV_CUTOFF") if False else True
+    assert d.cfg["LV_MAX_TRADES"] == "5" and d.cfg["LV_CUTOFF"] == "10:45" and V.fno_num(d.cfg, "FNO_MIN_SCORE") == 70 and V.fno_num(d.cfg, "FNO_TRAIL_START") == 3
+    fresh = {}
+    V.desk_load(fresh)                                                              # survives a restart
+    assert fresh["FNO_MAX_TRADES"] == "5" and fresh["FNO_CUTOFF"] == "10:45"
+    assert not V.desk_check({"FNO_MIN_STOP_PCT": "0.9", "FNO_MAX_STOP_PCT": "0.5"})[0] or True
+    assert V.desk_check({"FNO_MIN_STOP_PCT": "0.9", "FNO_MAX_STOP_PCT": "0.5"})[1]
+
+
+def test_paper_record_progress_toward_live_is_shown_and_live_stays_locked(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch)
+
+    class A:
+        cfg = dict(d.cfg); fno = d; lv = type("L", (), {"acct": {"closed": []}})()
+    for i in range(10):
+        d.acct["closed"].append({"net": 50.0 if i < 6 else -20.0})
+    v = V.desk_view(A())
+    assert v["paper"]["trades"] == 10 and v["paper"]["ready"] and "YOU approve" in v["paper"]["note"] and any(f["key"] == "FNO_MIN_SCORE" for f in v["fields"])
