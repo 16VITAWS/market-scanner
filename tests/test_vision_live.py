@@ -867,7 +867,7 @@ def test_paper_trade_accounting_single_source_and_period_report(VL, monkeypatch)
 def test_option_paper_trade_uses_itemised_option_charges(VL, tmp_path, monkeypatch):
     ch = _chain_fixture(VL); book = VL.Book(); ts = time.time()
     _quote_chain(VL, book, ch, ts, bull=True)
-    tr = VL.ChainTrader({}, book, lambda a, b: None, path=str(tmp_path / "c.json"))
+    tr = VL.ChainTrader({"FNO_TRAIL_ON": "0"}, book, lambda a, b: None, path=str(tmp_path / "c.json"))
     tr.on_decision(VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts))
     o = tr.s["open"]; book.q[o["sym"]].update(p=o["entry"] * 1.7, bid=o["entry"] * 1.7)
     tr.manage()
@@ -1065,7 +1065,53 @@ def test_pot_blocks_a_strategy_with_a_losing_record(VL, monkeypatch):
 
 def test_one_desk_mode_keeps_the_other_strategies_quiet(VL, monkeypatch):
     app = _app(VL, monkeypatch, {"POT_ONE_DESK": "1"})
-    assert "one-desk" in app.pot.gate("stocks") and "one-desk" in app.pot.gate("fibswing") and "one-desk" in (app.pot.entry_block("chain", 100.0) or "")
-    assert app.pot.gate("fnodesk") is None
+    assert "one-desk" in app.pot.gate("stocks") and "one-desk" in app.pot.gate("fibswing") and "one-desk" in (app.pot.gate("options") or "")
+    assert app.pot.gate("fnodesk") is None and app.pot.gate("chain") is None                   # the option chain is part of the one desk
+    app3 = _app(VL, monkeypatch, {"POT_ONE_DESK": "1", "POT_OPTIONS": "0"})
+    assert "one-desk" in app3.pot.gate("chain")
     app2 = _app(VL, monkeypatch, {"POT_ONE_DESK": "0"})
     assert app2.pot.gate("stocks") is None
+
+
+def test_option_desk_side_comes_from_advances_declines_and_one_lot_must_fit(VL, monkeypatch):
+    app = _app(VL, monkeypatch, {"POT_ONE_DESK": "1"})
+    ct = app.chain_tr
+    ce, pe = {"type": "CE", "ask": 30.0}, {"type": "PE", "ask": 30.0}
+    assert "not decided" in ct.desk_block(ce, 75)                                    # before 09:20 / no side: no option trade
+    app.fno.mdir, app.fno.side_src = 1, "breadth"
+    assert ct.desk_block(ce, 75) is None and "only a CE" in ct.desk_block(pe, 75)    # bullish day: CE only
+    app.fno.mdir = -1
+    assert ct.desk_block(pe, 75) is None and "only a PE" in ct.desk_block(ce, 75)    # bearish day: PE only
+    assert "more than" in ct.desk_block(pe, 400)                                     # Rs 12,000 > 60% of the pot
+    assert "loses about" in ct.desk_block({"type": "PE", "ask": 55.0}, 75)           # Rs 4,125 lot x 25% stop = 1,031 > 5% of the pot (750)
+
+
+def test_stocks_and_options_share_the_three_trades_and_the_daily_loss_limit(VL, monkeypatch):
+    app = _app(VL, monkeypatch, {"POT_ONE_DESK": "1"})
+    _tick(app, "TCS", 3400.0)
+    assert app.pot.gate("chain") is None and app.pot.gate("fnodesk") is None
+    app.fno.acct["trades_today"] = 2
+    app.chain_tr.s["trades"].append({"entry_time": VL.now().isoformat(timespec="seconds"), "pnl": 1.0})
+    assert "3 trades today" in app.pot.gate("chain") and "3 trades today" in app.pot.gate("fnodesk")
+    app.fno.acct["trades_today"] = 0; app.chain_tr.s["trades"].clear()
+    _lv_closed(app, -500.0); app.pot._last = 0; app.pot.snap_at = 0
+    assert "daily loss limit" in app.pot.gate("fnodesk") and "daily loss limit" in app.pot.gate("chain")
+
+
+def test_option_profit_ladder_moves_the_premium_stop_up_and_pays_on_reversal(VL, tmp_path):
+    ch = _chain_fixture(VL); book = VL.Book(); ts = time.time()
+    _quote_chain(VL, book, ch, ts, bull=True)
+    tr = VL.ChainTrader({}, book, lambda a, b: None, path=str(tmp_path / "c.json"))
+    tr.on_decision(VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts))
+    o = tr.s["open"]; e, r, st0 = o["entry"], o["risk"], o["stop"]
+    def at(mult):
+        book.q[o["sym"]].update(p=e + mult * r, bid=e + mult * r, recv=time.time()); tr.manage()
+    at(1.2)
+    assert tr.s["open"]["stop"] == e                                                # +1R: break-even first
+    at(2.1)
+    assert round((tr.s["open"]["stop"] - e) / r, 2) == 1.9 and tr.s["open"] is not None   # 2R: stop just under 2R, trade stays open (no fixed target)
+    at(3.2)
+    assert round((tr.s["open"]["stop"] - e) / r, 2) == 2.9
+    at(2.5)                                                                          # reversal: sold at the 2.9R lock, not at the first stop
+    t = tr.s["trades"][-1]
+    assert tr.s["open"] is None and t["exit_type"] == "TRAILING_STOP" and t["pnl"] > 0
