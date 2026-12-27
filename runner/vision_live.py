@@ -32,6 +32,7 @@ Brokers (settings.env BROKER=...):
 Status: written against the official SDKs. NOT YET TESTED against a live account. Start in PAPER mode; the screen shows exactly what is connected.
 Nothing here is investment advice.
 """
+import glob
 import os, sys, json, time, math, threading, datetime as dt, traceback, hmac, base64, struct, hashlib, collections, statistics
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -956,9 +957,7 @@ def sh_symbol_tokens(http, watch):
     """{sym: token} from Shoonya's public NSE symbol master (zip of a CSV: Exchange,Token,LotSize,Symbol,TradingSymbol,...)."""
     import io, zipfile, csv
     out = {s: SH_INDEX_TOKENS[s] for s in watch if s in SH_INDEX_TOKENS}
-    r = http.get(SH_SYMBOLS, timeout=90)
-    r.raise_for_status()
-    z = zipfile.ZipFile(io.BytesIO(r.content))
+    z = zipfile.ZipFile(io.BytesIO(cached_get(http, SH_SYMBOLS, "nse")))
     rows = csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8"))
     want = {s for s in watch if s not in out}
     for row in rows:
@@ -1106,6 +1105,34 @@ def _expiry_date(txt):
     return None
 
 
+def cached_get(http, url, name, tries=3, timeout=45):
+    """Shoonya's public lists change once a day: keep today's copy on disk so a restart never waits on a big download again."""
+    today = now().date().isoformat()
+    path = os.path.join(HOME, f"cache_{name}_{today}.bin")
+    try:
+        if os.path.getsize(path) > 1000:
+            return open(path, "rb").read()
+    except OSError:
+        pass
+    last = None
+    for i in range(tries):
+        try:
+            r = http.get(url, timeout=timeout)
+            r.raise_for_status()
+            try:
+                os.makedirs(HOME, exist_ok=True)
+                for old in glob.glob(os.path.join(HOME, f"cache_{name}_*.bin")):
+                    os.remove(old)
+                open(path, "wb").write(r.content)
+            except OSError:
+                pass
+            return r.content
+        except Exception as e:  # noqa
+            last = e
+            time.sleep(2 + i * 3)
+    raise last
+
+
 def sh_option_legs(http, sig):
     """Find today's two option contracts in Shoonya's public NFO symbol master.
     Returns {'long': {token, tsym, lot, strike}, 'short': {...}} or raises with the reason."""
@@ -1113,9 +1140,7 @@ def sh_option_legs(http, sig):
     exp = dt.date.fromisoformat(sig["expiry"])
     ot = "PE" if sig["kind"] == "P" else "CE"
     want = {int(round(float(sig["k_long"]))): "long", int(round(float(sig["k_short"]))): "short"}
-    r = http.get(SH_NFO, timeout=120)
-    r.raise_for_status()
-    z = zipfile.ZipFile(io.BytesIO(r.content))
+    z = zipfile.ZipFile(io.BytesIO(cached_get(http, SH_NFO, "nfo")))
     rows = csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8"))
     out = {}
     for row in rows:
@@ -1136,7 +1161,7 @@ def sh_option_legs(http, sig):
 
 
 # ------------------------------------------------------------------ AI option chain (CE/PE auto-selection)
-CHAIN_DEFAULTS = {"OPT_CHAIN_UNDERLYINGS": "NIFTY,BANKNIFTY", "OPT_CHAIN_STRIKES": "5", "OPT_MIN_DTE": "1", "OPT_MIN_SCORE": "75", "OPT_MONEY_PCT": "60", "OPT_MAX_LOSS_PCT": "5",
+CHAIN_DEFAULTS = {"OPT_CHAIN_UNDERLYINGS": "", "OPT_CHAIN_STRIKES": "5", "OPT_MIN_DTE": "1", "OPT_MIN_SCORE": "75", "OPT_MONEY_PCT": "60", "OPT_MAX_LOSS_PCT": "5",
                   "OPT_MAX_SPREAD_PCT": "3", "OPT_SL_PCT": "25", "OPT_RR": "2", "OPT_MAX_TRADES_DAY": "3", "OPT_LOTS": "1",
                   "OPT_W_LIQ": "25", "OPT_W_SPREAD": "15", "OPT_W_MONEY": "30", "OPT_W_MOM": "20", "OPT_W_OI": "10",
                   "OPT_NO_ENTRY_BEFORE": "09:30", "OPT_NO_ENTRY_AFTER": "14:30", "OPT_FORCE_EXIT": "15:15", "OPT_STALE_S": "5"}
@@ -1146,9 +1171,7 @@ def nfo_index_options(http, underlyings):
     """All live index-option contracts for the given underlyings from Shoonya's NFO master (symbols, tokens, lot sizes
     come ONLY from this list - never guessed). -> {underlying: {expiry(date): {strike(float): {'CE': {...}, 'PE': {...}}}}}"""
     import io, zipfile, csv
-    r = http.get(SH_NFO, timeout=120)
-    r.raise_for_status()
-    z = zipfile.ZipFile(io.BytesIO(r.content))
+    z = zipfile.ZipFile(io.BytesIO(cached_get(http, SH_NFO, "nfo")))
     out = {u: {} for u in underlyings}
     futs = {}
     for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")):
@@ -1172,6 +1195,57 @@ def nfo_index_options(http, underlyings):
             "token": g["token"], "tsym": g.get("tradingsymbol"), "lot": int(float(g.get("lotsize") or 0)), "tick": float(g.get("ticksize") or 0.05)}
     nfo_index_options.futures = futs
     return out
+
+
+def nfo_stock_master(http):
+    """Every F&O STOCK: its option contracts (nearest expiries) and its futures, straight from Shoonya's NFO list.
+    -> (opts {sym: {expiry: {strike: {'CE': {...}, 'PE': {...}}}}}, futs {sym: [{expiry, token, tsym, lot}]})"""
+    import io, zipfile, csv
+    z = zipfile.ZipFile(io.BytesIO(cached_get(http, SH_NFO, "nfo")))
+    opts, futs = {}, {}
+    for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")):
+        g = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        ins, u = g.get("instrument"), g.get("symbol")
+        if not u or ins not in ("FUTSTK", "OPTSTK"):
+            continue
+        e = _expiry_date(g.get("expiry"))
+        if not e:
+            continue
+        try:
+            lot = int(float(g.get("lotsize") or 0))
+        except ValueError:
+            lot = 0
+        if ins == "FUTSTK":
+            futs.setdefault(u, []).append({"expiry": e, "token": g["token"], "tsym": g.get("tradingsymbol"), "lot": lot})
+            continue
+        if g.get("optiontype") not in ("CE", "PE"):
+            continue
+        try:
+            k = float(g.get("strikeprice") or 0)
+        except ValueError:
+            continue
+        if k > 0:
+            opts.setdefault(u, {}).setdefault(e, {}).setdefault(k, {})[g["optiontype"]] = {"token": g["token"], "tsym": g.get("tradingsymbol"), "lot": lot, "tick": float(g.get("ticksize") or 0.05)}
+    return opts, futs
+
+
+SECTOR_MAP = {
+    "Banks": "HDFCBANK ICICIBANK SBIN KOTAKBANK AXISBANK INDUSINDBK BANKBARODA PNB CANBK IDFCFIRSTB FEDERALBNK AUBANK BANDHANBNK RBLBANK UNIONBANK YESBANK INDIANB BANKINDIA",
+    "Financial services": "BAJFINANCE BAJAJFINSV CHOLAFIN SHRIRAMFIN MUTHOOTFIN MANAPPURAM LICHSGFIN PFC RECLTD POONAWALLA JIOFIN SBICARD PNBHOUSING HDFCAMC CDSL BSE ANGELONE KFINTECH IIFL SBILIFE HDFCLIFE ICICIPRULI ICICIGI LICI PAYTM POLICYBZR",
+    "IT": "TCS INFY WIPRO HCLTECH TECHM LTIM PERSISTENT COFORGE MPHASIS OFSS KPITTECH TATAELXSI TATATECH CYIENT",
+    "Auto": "MARUTI M&M TATAMOTORS BAJAJ-AUTO EICHERMOT HEROMOTOCO TVSMOTOR ASHOKLEY BOSCHLTD MOTHERSON BHARATFORG EXIDEIND SONACOMS UNOMINDA APOLLOTYRE MRF BALKRISIND TIINDIA",
+    "Pharma & healthcare": "SUNPHARMA DRREDDY CIPLA DIVISLAB LUPIN AUROPHARMA TORNTPHARM ZYDUSLIFE ALKEM GLENMARK BIOCON LAURUSLABS MANKIND APOLLOHOSP MAXHEALTH FORTIS SYNGENE GRANULES IPCALAB",
+    "FMCG": "HINDUNILVR ITC NESTLEIND BRITANNIA DABUR GODREJCP MARICO COLPAL TATACONSUM UBL VBL PATANJALI RADICO UNITDSPR",
+    "Metals & mining": "TATASTEEL JSWSTEEL HINDALCO VEDL JINDALSTEL SAIL NMDC NATIONALUM HINDZINC APLAPOLLO JSL",
+    "Energy & power": "RELIANCE ONGC BPCL IOC GAIL OIL HINDPETRO PETRONET COALINDIA NTPC POWERGRID TATAPOWER ADANIGREEN ADANIENSOL JSWENERGY NHPC TORNTPOWER IGL MGL SUZLON",
+    "Infra & capital goods": "LT SIEMENS ABB HAL BEL BHEL CGPOWER POLYCAB HAVELLS DIXON KEI CUMMINS RVNL IRFC IRCTC CONCOR ADANIPORTS ADANIENT GMRAIRPORT SUPREMEIND",
+    "Cement & materials": "ULTRACEMCO AMBUJACEM SHREECEM GRASIM ACC DALBHARAT",
+    "Chemicals": "PIDILITIND SRF UPL PIIND TATACHEM DEEPAKNTR NAVINFLUOR",
+    "Consumer & retail": "TITAN TRENT DMART PAGEIND JUBLFOOD NYKAA ETERNAL ZOMATO PVRINOX KALYANKJIL VOLTAS BLUESTARCO CROMPTON ASIANPAINT BERGEPAINT",
+    "Realty": "DLF GODREJPROP OBEROIRLTY PHOENIXLTD PRESTIGE LODHA",
+    "Telecom & media": "BHARTIARTL IDEA INDUSTOWER TATACOMM ZEEL SUNTV",
+}
+SECTOR_OF = {sym: sec for sec, syms in SECTOR_MAP.items() for sym in syms.split()}
 
 
 def fut_sym(u, expiry):
@@ -1393,7 +1467,7 @@ class ChainTrader:
         if not why_not and getattr(self, "pot", None) is not None:
             why_not = self.pot.entry_block("chain", k["ask"] * qty)
         if not why_not:
-            why_not = self.desk_block(k, qty)
+            why_not = self.desk_block(k, qty, (dec or {}).get("underlying"))
         if why_not:
             if first:
                 self.log(f"{k['tsym']} NOT executed: {why_not}", "SIGNAL_REJECTED", symbol=sym, signal_id=sig_id)
@@ -1427,7 +1501,7 @@ class ChainTrader:
         J("POSITION_OPENED", f"PAPER BUY_OPEN {qty} {k['tsym']} @ {fill:.2f} - score {dec['score']}, SL {stop}, target {target}", price=fill, stop=stop, target=target)
         self.notify("16VITAWS paper option BUY", f"{dec['decision']} {k['tsym']} @ {fill:.2f}, SL {stop}, T {target} (paper)")
 
-    def desk_block(self, k, qty):
+    def desk_block(self, k, qty, und=None):
         """One-desk rules for options: the market side (advances vs declines, locked at 09:20) decides CE or PE; one lot must fit the money and loss limits."""
         pot = getattr(self, "pot", None)
         if pot is None or not pot.on() or not pot.one_desk() or not pot.opt_on():
@@ -1435,12 +1509,17 @@ class ChainTrader:
         fn = getattr(pot.app, "fno", None)
         if fn is None:
             return None
-        mdir = getattr(fn, "mdir", None)
+        pdir = getattr(fn, "pick_dir", {}) or {}
+        if und is not None and und in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"):
+            return "indexes are not traded - only the stocks chosen by the sector scan"
+        if und is not None and und not in pdir:
+            return f"{und} was not chosen by the 09:20 sector / 09:25 open-interest scan - no option trade"
+        mdir = pdir.get(und) if und is not None else getattr(fn, "mdir", None)
         if mdir not in (1, -1):
-            return "the market side is not decided yet (advances vs declines at 09:20) - no option trade"
+            return "the market side is not decided yet (sector scan at 09:20, open interest at 09:25) - no option trade"
         want = "CE" if mdir == 1 else "PE"
         if k["type"] != want:
-            return f"market side is {'bullish' if mdir == 1 else 'bearish'} (from {getattr(fn, 'side_src', 'NIFTY')}) - only a {want} may be bought, not a {k['type']}"
+            return f"{und or 'market'} is in a {'gainer' if mdir == 1 else 'loser'} sector - only a {want} may be bought, not a {k['type']}"
         cap, cost, sl = pot.capital(), k["ask"] * qty, float(self.c("OPT_SL_PCT")) / 100
         mc = cap * float(self.c("OPT_MONEY_PCT")) / 100
         if cost > mc:
@@ -4818,7 +4897,8 @@ FNO_FALLBACK = ("ABB,ABCAPITAL,ABFRL,ACC,ADANIENSOL,ADANIENT,ADANIGREEN,ADANIPOR
 FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "3", "FNO_RR": "2", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
                 "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25",
                 "FNO_TRADE_PCT": "32", "FNO_TRAIL_ON": "1", "FNO_TRAIL_START": "2", "FNO_TRAIL_STEP": "1", "FNO_TRAIL_BUFFER": "0.1", "FNO_LIVE_AFTER": "10",
-                "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1"}
+                "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1",
+                "FNO_SECTOR": "1", "FNO_OI_TOP": "5", "FNO_OI_REQUIRED": "0", "FNO_SECTOR_MIN": "4"}
 
 
 def fno_num(cfg, k):
@@ -4831,9 +4911,7 @@ def fno_num(cfg, k):
 def fno_master_stocks(http):
     """{underlying: lot size} of every stock that has a futures contract in Shoonya's NFO master (= the exchange's current F&O stock list)."""
     import io, zipfile, csv
-    r = http.get(SH_NFO, timeout=120)
-    r.raise_for_status()
-    z = zipfile.ZipFile(io.BytesIO(r.content))
+    z = zipfile.ZipFile(io.BytesIO(cached_get(http, SH_NFO, "nfo")))
     out = {}
     for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8")):
         g = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
@@ -4924,12 +5002,16 @@ class FnoDesk(OpeningLowVol):
         self.selected, self.started_day, self.sub_msg, self.sub_missing, self.smart = [], None, "", [], {}
         self.breadth, self.pd, self.pd_at, self.side_src, self.sub_all_day, self.breadth_sub = {"status": "WAITING", "side": None}, {}, {}, "NIFTY", None, ""
         self.pinned_day, self.stopped_day, self.auto_at, self.auto_note, self.auto_why = None, None, 0.0, "", {}
+        self.pick_dir, self.sector_info, self.stock_futs, self.pick_day = {}, {"status": "WAITING", "note": "the sector scan starts at 09:20"}, {}, None
         super().__init__(c, book, charges, broker, app)
         try:
             d = json.load(open(self.sel_path))
             self.selected = [s for s in d.get("symbols") or [] if isinstance(s, str)][:int(fno_num(self.cfg, "FNO_MAX_PICKS"))]
             self.started_day = d.get("started_day")
             self.pinned_day, self.stopped_day = d.get("pinned_day"), d.get("stopped_day")
+            if d.get("pick_day") == now().date().isoformat():
+                self.pick_day, self.pick_dir = d["pick_day"], {k: int(v) for k, v in (d.get("dir") or {}).items()}
+                self.sector_info = d.get("sector_info") or self.sector_info
         except Exception:  # noqa
             pass
 
@@ -4950,6 +5032,8 @@ class FnoDesk(OpeningLowVol):
         mins = t.hour * 60 + t.minute
         if mins < 560 or mins >= lv_hm(self.cfg, "LV_CUTOFF"):
             return
+        if str(self.cfg.get("FNO_SECTOR") or FNO_DEFAULTS["FNO_SECTOR"]).strip().lower() not in ("0", "off", "no", "false"):
+            return self.sector_pick(mins, t)
         side = self.breadth.get("side") if self.breadth.get("locked") else None
         if side not in (1, -1):
             self.auto_note = "waiting for the 09:20 market side (advances vs declines)" if not self.breadth.get("locked") else "market side is undecided today - no stock is picked"
@@ -4984,10 +5068,105 @@ class FnoDesk(OpeningLowVol):
         if self.app and getattr(self.app, "feed", None):
             threading.Thread(target=self.subscribe, daemon=True).start()
 
+    def oi_pct(self, sym):
+        """% change of the stock's current-month FUTURES open interest against yesterday's (live feed values only), or None."""
+        key = self.stock_futs.get(sym)
+        q = self.book.get(key) if key else {}
+        oi, poi = q.get("oi"), q.get("poi")
+        if oi is None or not poi:
+            return None
+        return (oi - poi) / poi * 100.0
+
+    def sector_rank(self):
+        """Average live change (vs yesterday's close) of the F&O stocks of each sector. A sector needs enough live prices; nothing is guessed."""
+        fresh, by = time.time() - 120, {}
+        for sym in self.universe:
+            sec = SECTOR_OF.get(sym)
+            q = self.book.get(sym)
+            if not sec or not (q.get("p") and q.get("pc") and q.get("src") in LIVE_SRC and q.get("recv") and q["recv"] >= fresh):
+                continue
+            by.setdefault(sec, []).append((sym, (q["p"] / q["pc"] - 1) * 100))
+        need = int(fno_num(self.cfg, "FNO_SECTOR_MIN"))
+        rows = [{"sector": k, "avg": round(sum(c for _, c in v) / len(v), 2), "n": len(v), "members": [m for m, _ in v]} for k, v in by.items() if len(v) >= need]
+        rows.sort(key=lambda r: -r["avg"])
+        return rows
+
+    def sector_pick(self, mins, t):
+        """09:20: pick the top gaining or top losing SECTOR; keep only its stocks trading above yesterday's high (gainer sector) or below yesterday's low (loser sector).
+        09:25: of those, keep the few with the biggest % rise in futures open interest. Locked for the day. Stocks only - no index."""
+        today = t.date().isoformat()
+        if self.pick_day == today and self.selected:
+            return
+        rows = self.sector_rank()
+        if len(rows) < 3:
+            self.sector_info = {"status": "DATA UNAVAILABLE", "note": "not enough live prices to rank the sectors yet", "at": t.strftime("%H:%M:%S")}
+            self.auto_note = self.sector_info["note"]
+            return
+        top, bot = rows[0], rows[-1]
+        bside = self.breadth.get("side") if self.breadth.get("locked") else None
+        if bside == 1:
+            sec, side, why = top, 1, "market side bullish (breadth) - top GAINER sector"
+        elif bside == -1:
+            sec, side, why = bot, -1, "market side bearish (breadth) - top LOSER sector"
+        elif abs(top["avg"]) >= abs(bot["avg"]):
+            sec, side, why = top, 1, "market side not decided - the strongest mover is the top gainer sector"
+        else:
+            sec, side, why = bot, -1, "market side not decided - the strongest mover is the top loser sector"
+        info = {"status": "SECTOR", "sector": sec["sector"], "side": side, "avg": sec["avg"], "why": why, "at": t.strftime("%H:%M:%S"),
+                "ranking": [{"sector": r["sector"], "avg": r["avg"], "n": r["n"]} for r in rows], "candidates": [], "rejected": []}
+        self.sector_info = info
+        if self.app and getattr(self.app, "feed", None):
+            self.backfill_prev(sec["members"])
+        cands = []
+        for sym in sec["members"]:
+            q, pdv = self.book.get(sym), self.pd.get(sym) or {}
+            lvl = pdv.get("h") if side == 1 else pdv.get("l")
+            chg = round((q["p"] / q["pc"] - 1) * 100, 2)
+            if not lvl:
+                info["rejected"].append({"sym": sym, "why": "yesterday's high/low not available yet"})
+            elif (side == 1 and q["p"] > lvl) or (side == -1 and q["p"] < lvl):
+                cands.append({"sym": sym, "chg": chg, "level": lvl, "price": q["p"], "oi": None})
+            else:
+                info["rejected"].append({"sym": sym, "why": f"{'not above yesterday high' if side == 1 else 'not below yesterday low'} {lvl:g} (price {q['p']:g})"})
+        for c in cands:
+            c["oi"] = self.oi_pct(c["sym"])
+        info["candidates"] = cands
+        if mins < 565:
+            info["status"] = "SHORTLIST"
+            info["note"] = f"{sec['sector']}: {len(cands)} stock(s) pass yesterday's {'high' if side == 1 else 'low'}; the open-interest check runs at 09:25"
+            self.auto_note = info["note"]
+            return
+        need_oi = str(self.cfg.get("FNO_OI_REQUIRED") or "0").strip().lower() not in ("0", "off", "no", "false")
+        have = [c for c in cands if c["oi"] is not None and c["oi"] > 0]
+        have.sort(key=lambda c: -c["oi"])
+        rest = [] if need_oi else sorted([c for c in cands if c["oi"] is None], key=lambda c: -abs(c["chg"]))
+        top_n = int(fno_num(self.cfg, "FNO_OI_TOP"))
+        picks = (have + rest)[:top_n]
+        for c in picks:
+            c["confirmed"] = c["oi"] is not None
+        if not picks:
+            info.update(status="NO PICK", note=f"{sec['sector']}: no stock passed yesterday's {'high' if side == 1 else 'low'} with rising open interest - no trade from this scan")
+            self.auto_note = info["note"]; self.pick_day = today; self.selected = []; self.save_sel()
+            return
+        info.update(status="PICKED", picks=[c["sym"] for c in picks], note=f"{sec['sector']} ({'gainers' if side == 1 else 'losers'}): {len(picks)} stock(s) kept at {t.strftime('%H:%M')} by open-interest change")
+        self.pick_dir = {c["sym"]: side for c in picks}
+        self.selected = [c["sym"] for c in picks] + [x for x in self.acct["open"] if x not in self.pick_dir]
+        self.auto_why = {c["sym"]: (f"{sec['sector']} sector {sec['avg']:+.2f}%; {'above yesterday high' if side == 1 else 'below yesterday low'}; futures OI {c['oi']:+.1f}%" if c["oi"] is not None
+                                     else f"{sec['sector']} sector {sec['avg']:+.2f}%; {'above yesterday high' if side == 1 else 'below yesterday low'}; OI NOT CONFIRMED (no OI data)") for c in picks}
+        for x in list(self.sym):
+            if x not in self.selected:
+                self.sym.pop(x, None)
+        self.pick_day, self.started_day, self.auto_at = today, today, time.time()
+        self.auto_note = info["note"]
+        self.save_sel()
+        if self.app and getattr(self.app, "feed", None):
+            threading.Thread(target=self.subscribe, daemon=True).start()
+
     def save_sel(self):
         try:
             os.makedirs(HOME, exist_ok=True)
-            json.dump({"symbols": self.selected, "started_day": self.started_day, "pinned_day": self.pinned_day, "stopped_day": self.stopped_day}, open(self.sel_path, "w"))
+            json.dump({"symbols": self.selected, "started_day": self.started_day, "pinned_day": self.pinned_day, "stopped_day": self.stopped_day,
+                       "pick_day": self.pick_day, "dir": self.pick_dir, "sector_info": self.sector_info}, open(self.sel_path, "w"))
         except OSError:
             pass
 
@@ -5079,6 +5258,20 @@ class FnoDesk(OpeningLowVol):
             app.feed.add_tokens(chunk)
             app.tokens.update(chunk)
             time.sleep(0.3)
+        try:                                                                      # current-month futures of every F&O stock: their open interest is the 09:25 confirmation
+            fs = getattr(app, "stock_futs_master", None) or {}
+            more_f = {}
+            for u in self.universe:
+                live = sorted((f for f in fs.get(u, []) if f["expiry"] >= now().date()), key=lambda f: f["expiry"])[:1]
+                if live:
+                    key = fut_sym(u, live[0]["expiry"].isoformat())
+                    self.stock_futs[u] = key
+                    more_f[f"NFO|{live[0]['token']}"] = key
+            items = list(more_f.items())
+            for i in range(0, len(items), 40):
+                app.feed.add_tokens(dict(items[i:i + 40])); time.sleep(0.3)
+        except Exception as e:  # noqa
+            self.errors.append(f"futures subscription: {scrub(e, self.cfg)}"[:200])
         miss = [s for s in self.universe if not toks.get(s)]
         self.breadth_sub = f"{len(toks) - len(miss)} of {len(self.universe)} F&O stocks on the live feed" + (f" ({len(miss)} not found on Shoonya)" if miss else "")
 
@@ -5426,10 +5619,11 @@ class FnoDesk(OpeningLowVol):
         setups, n = [], 0
         for sym in self.watch_syms():
             try:
-                S = self.scan_symbol(sym, mdir, mchg, ts)
+                sdir = self.pick_dir.get(sym, mdir)                                    # a sector pick trades its own side
+                S = self.scan_symbol(sym, sdir, mchg, ts)
                 n += 1
                 if S.get("state") == "SETUP" and sym not in self.acct["open"]:
-                    self.score_setup(sym, S, mdir, mchg)
+                    self.score_setup(sym, S, sdir, mchg)
                     if S.get("state") == "SETUP":
                         setups.append((S.get("score", 0), sym, S))
                 elif S.get("state") in ("WATCHING", "OBSERVING", "NO SETUP", "TRADED"):
@@ -5476,6 +5670,7 @@ class FnoDesk(OpeningLowVol):
             rows.append({"sym": s, "state": S.get("state") or "NOT SCANNED YET", "reason": S.get("reason") or "waiting for the first scan", "score": S.get("score"), "setup": S.get("setup"),
                          "ref": S.get("ref"), "bias": sm.get("bias"), "smart_text": sm.get("text"), "suspicious": sm.get("suspicious"), "rejected": S.get("rejected"), "lot": self.lots.get(s)})
         v = OpeningLowVol.view(self)
+        v["sector"] = self.sector_info
         v.update(auto={"on": self.auto_on(), "pinned": self.pinned_day == now().date().isoformat(), "stopped": self.stopped_day == now().date().isoformat(), "note": self.auto_note,
                        "why": self.auto_why, "at": self.auto_at, "merged": fno_merged(self.app)},
                  strategy="One desk: F&O stocks, opening low-volume 5-minute breakout (auto-chosen stocks)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
@@ -5573,7 +5768,10 @@ DESK_FIELDS = [
     ("FNO_CUTOFF", "No new trades after (HH:MM)", "time", 0, 0, "Open trades are still managed until the 15:15 square-off."),
     ("POT_TARGET", "Daily net profit to bank (Rs)", "num", 100, 100000, "At this net profit (all charges paid) you are asked whether to close everything."),
     ("POT_ONE_DESK", "One desk only (1 = on, 0 = let other strategies trade too)", "num", 0, 1, "On: swing, Fibonacci and option strategies stay quiet; only this desk trades."),
-    ("POT_OPTIONS", "Option chain (NIFTY/BANKNIFTY CE/PE) in the desk (1 = on, 0 = off)", "num", 0, 1, "On: the desk also buys a CE on a bullish day or a PE on a bearish day, under the same pot, trade limit and ladder."),
+    ("FNO_SECTOR", "Pick stocks by sector (1 = on, 0 = off)", "num", 0, 1, "09:20: the strongest sector (top gainers or top losers) is chosen; inside it only stocks above yesterday's high (gainers) or below yesterday's low (losers) are kept."),
+    ("FNO_OI_TOP", "Stocks kept after the 09:25 open-interest check", "num", 1, 10, "At 09:25 the stocks with the biggest % rise in open interest are kept (institutional activity = a big move is likely)."),
+    ("FNO_OI_REQUIRED", "Skip stocks without open-interest data (1 = yes)", "num", 0, 1, "Off: a stock with no OI data can still be picked but is marked OI NOT CONFIRMED."),
+    ("POT_OPTIONS", "Stock options (CE/PE of the chosen stocks) in the desk (1 = on, 0 = off)", "num", 0, 1, "On: the desk can also buy a CE (gainer sector) or a PE (loser sector) of a chosen stock, under the same pot, trade limit and ladder. Indexes are never traded."),
     ("OPT_MIN_SCORE", "Smallest option score (out of 100)", "num", 50, 95, "The option-chain engine must score the contract at least this."),
     ("OPT_SL_PCT", "Option stop (% of the premium paid)", "num", 5, 60, "A bought option is sold when its price falls this far."),
     ("OPT_MONEY_PCT", "Most money in one option trade (% of money)", "num", 10, 100, "One lot must cost no more than this share of the pot."),
@@ -6111,6 +6309,7 @@ class App:
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
+        self.stock_futs_master, self.nfo_loading = {}, False
         self._chain_lock = threading.Lock()
 
     def _fno_loop(self):
@@ -6195,24 +6394,23 @@ class App:
             return self._refresh_chain()
 
     def _refresh_chain(self):
-        unds = [u.strip().upper() for u in (self.cfg.get("OPT_CHAIN_UNDERLYINGS") or CHAIN_DEFAULTS["OPT_CHAIN_UNDERLYINGS"]).split(",") if u.strip()]
+        custom = [u.strip().upper() for u in (self.cfg.get("OPT_CHAIN_UNDERLYINGS") or CHAIN_DEFAULTS["OPT_CHAIN_UNDERLYINGS"]).split(",") if u.strip()]
+        picks = list(getattr(self.fno, "pick_dir", {}) or {}) if getattr(self, "fno", None) else []
         if self.nfo_day != now().date():
+            if self.nfo_loading:
+                return
+            self.nfo_loading = True
             try:
-                self.nfo, self.nfo_day = nfo_index_options(self.req, unds), now().date()
+                opts, futs = nfo_stock_master(self.req)
+                if custom:                                                  # indexes only when YOU ask for them in OPT_CHAIN_UNDERLYINGS
+                    opts.update(nfo_index_options(self.req, [u for u in custom if u not in opts]))
+                self.nfo, self.stock_futs_master, self.nfo_day = opts, futs, now().date()
             except Exception as e:  # noqa
                 self.chain_tr.log(f"option list download failed ({scrub(e, self.cfg)}) - retry in a minute"); return
-        try:                                                                # nearest (current-month) index future of each underlying: streamed so it can be charted
-            fs = getattr(nfo_index_options, "futures", {}) or {}
-            more = {}
-            for u in unds:
-                live = sorted((f for f in fs.get(u, []) if f["expiry"] >= now().date()), key=lambda f: f["expiry"])[:2]
-                for f in live:
-                    more[f"NFO|{f['token']}"] = fut_sym(u, f["expiry"].isoformat())
-            if more and hasattr(self.feed, "add_tokens"):
-                self.feed.add_tokens(more)
-            self.futs = more
-        except Exception as e:  # noqa
-            self.chain_tr.log(f"futures subscription failed: {scrub(e, self.cfg)}")
+            finally:
+                self.nfo_loading = False
+        unds = list(dict.fromkeys(custom + picks))
+        self.futs = {}
         n = int(self.cfg.get("OPT_CHAIN_STRIKES") or CHAIN_DEFAULTS["OPT_CHAIN_STRIKES"])
         mdte = int(self.cfg.get("OPT_MIN_DTE") or CHAIN_DEFAULTS["OPT_MIN_DTE"])
         for u in unds:
@@ -6240,7 +6438,13 @@ class App:
             return
         self.last_decide = time.time()
         regime = (self.trader.signals or {}).get("regime")
+        want = set(getattr(self.fno, "pick_dir", {}) or {}) | set([x.strip().upper() for x in (self.cfg.get("OPT_CHAIN_UNDERLYINGS") or "").split(",") if x.strip()])
+        o_ = self.chain_tr.s.get("open")
+        if o_:
+            want.add(o_["underlying"])
         for u, ch in self.chains.items():
+            if u not in want:
+                continue
             try:
                 self.decisions[u] = decide(self.book, ch, self.cfg, regime, self.market if self.market in ("OPEN", "CLOSED", "WEEKEND", "HOLIDAY") else market_state())
             except Exception as e:  # noqa
@@ -6396,27 +6600,42 @@ class App:
         if missing:
             self.trader.log("warn", f"no {self.broker.title()} symbol code for: {', '.join(missing[:10])}")
 
-    def run(self):
-        os.makedirs(HOME, exist_ok=True)
-        port = int(self.cfg.get("PORT") or 8765)
-        srv = None
-        for attempt in range(2):
+    def _boot(self):
+        try:
+            self._boot_inner()
+        except Exception as e:  # noqa
             try:
-                srv = QuietServer(("127.0.0.1", port), make_handler(self))
-                break
-            except OSError:
-                if attempt == 0:                                          # an older copy is running: ask it to close, take over
-                    try:
-                        self.req.post(f"http://127.0.0.1:{port}/quit", headers={"X-Vision": "1", "Origin": f"http://127.0.0.1:{port}"}, timeout=5)
-                    except Exception:  # noqa
-                        pass
-                    time.sleep(3)
-        if srv is None:
-            print(f"\n  16VITAWS LIVE is already running on this computer (port {port}). Nothing to do - open the 16VITAWS portal.\n", flush=True)
+                self.trader.log("error", f"start-up step failed: {scrub(e, self.cfg)} - it retries after the next restart")
+            except Exception:  # noqa
+                pass
+
+    def _daily_refresh(self):
+        """A copy left running overnight starts the next day fresh: at 08:00-09:00 with nothing open it fetches the newest program and restarts itself
+        (the new copy takes over this one's port). Never while a paper trade is open."""
+        t = now()
+        if t.date().isoformat() == getattr(self, "_born_day", None) or not (480 <= t.hour * 60 + t.minute < 540) or t.weekday() >= 5:
             return
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        threading.Thread(target=self._ip_loop, daemon=True).start()
-        print(f"\n  VISION LIVE screen:  http://127.0.0.1:{port}\n", flush=True)
+        if self.paper.s.get("pos") or (getattr(self, "fno", None) and self.fno.acct.get("open")) or (getattr(self, "chain_tr", None) and self.chain_tr.s.get("open")):
+            return
+        self._born_day = t.date().isoformat()                            # try once per day
+        try:
+            r = self.req.get(f"https://raw.githubusercontent.com/16VITAWS/market-scanner/main/runner/vision_live.py", timeout=40)
+            if r.ok and len(r.content) > 100000:
+                compile(r.content, "vision_live.py", "exec")
+                me = os.path.abspath(__file__)
+                open(me + ".new", "wb").write(r.content); os.replace(me + ".new", me)
+        except Exception:  # noqa
+            pass
+        try:
+            import subprocess
+            kw = {"creationflags": 0x00000010} if os.name == "nt" else {}      # new console window on Windows
+            subprocess.Popen([sys.executable, os.path.abspath(__file__)], cwd=os.path.dirname(os.path.abspath(__file__)), **kw)
+            self.trader.log("start", "new trading day: restarting with the newest program")
+        except Exception:  # noqa
+            pass
+
+    def _boot_inner(self):
+        """Everything that needs the internet runs here, in the background, so the screen opens at once and a slow download can never freeze the start."""
         self.refresh_portal()
         need = ("SHOONYA_UID", "SHOONYA_CLIENT_ID", "SHOONYA_SECRET") if self.broker == "SHOONYA" else \
             ("ANGEL_API_KEY", "ANGEL_CLIENT_ID", "ANGEL_PASSWORD", "ANGEL_TOTP_SECRET")
@@ -6447,6 +6666,33 @@ class App:
         threading.Thread(target=self._lv_backfill_loop, daemon=True).start()
         threading.Thread(target=self._fs_history_loop, daemon=True).start()
         threading.Thread(target=self._fno_loop, daemon=True).start()
+
+    def run(self):
+        os.makedirs(HOME, exist_ok=True)
+        self._born_day = now().date().isoformat()
+        port = int(self.cfg.get("PORT") or 8765)
+        srv = None
+        for attempt in range(4):
+            try:
+                srv = QuietServer(("127.0.0.1", port), make_handler(self))
+                break
+            except OSError:
+                if attempt < 3:                                           # an older copy is running: ask it to close, take over
+                    try:
+                        self.req.post(f"http://127.0.0.1:{port}/quit", headers={"X-Vision": "1", "Origin": f"http://127.0.0.1:{port}"}, timeout=5)
+                    except Exception:  # noqa
+                        pass
+                    time.sleep(3)
+                    if attempt == 1:
+                        kill_old_copy(port)                                # it did not answer (frozen after sleep?): close only a stuck 16VITAWS copy
+        if srv is None:
+            print(f"\n  16VITAWS LIVE is already running on this computer (port {port}). Nothing to do - open the 16VITAWS portal.\n", flush=True)
+            return
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=self._ip_loop, daemon=True).start()
+        print(f"\n  VISION LIVE screen:  http://127.0.0.1:{port}\n", flush=True)
+        print("  Starting: the live screen is open now; prices and the stock list load in the background (about a minute).\n", flush=True)
+        threading.Thread(target=self._boot, daemon=True).start()
         seen = {}
         last_portal = time.time()
         ver, last_slow, last_orders = -1, 0.0, 0.0
@@ -6457,7 +6703,7 @@ class App:
             except Exception as e:  # noqa
                 self.journal.add("DATA_ERROR", f"data watchdog error: {e}", source="data")
             if time.time() - last_slow > 30:
-                last_slow = time.time(); self.periodic()
+                last_slow = time.time(); self.periodic(); self._daily_refresh()
             if time.time() - last_orders > 5 and real_active(self):
                 last_orders = time.time()
                 try:
@@ -6539,6 +6785,20 @@ def diagnose(cfg, http=None, out=print):
     out(f"  Today's login       {'YES - token saved for today' if a.session else 'NO - click Login to Shoonya in the portal'}")
     out(f"  Mode                {(cfg.get('MODE') or 'PAPER').upper()} (real orders need MODE=REAL plus every safety lock)")
     out("  Note: Shoonya requires a STATIC registered address. Mobile internet changes it, so logins fail until you update it.")
+
+
+def kill_old_copy(port):
+    """Windows: if an older copy of THIS program holds the screen port and no longer answers, stop that process (only one whose command line is vision_live)."""
+    if os.name != "nt":
+        return
+    try:
+        import subprocess
+        ps = ("$p=(Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue | Select -First 1).OwningProcess; "
+              "if($p -and $p -ne $PID){ $c=(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine; if($c -match 'vision_live'){ Stop-Process -Id $p -Force } }" % int(port))
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=20, capture_output=True)
+        time.sleep(2)
+    except Exception:  # noqa
+        pass
 
 
 def keep_awake():
