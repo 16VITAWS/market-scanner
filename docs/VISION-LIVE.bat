@@ -25,13 +25,17 @@ if not defined PYEXE (
 echo  Using Python: !PYEXE!
 
 echo  Getting the latest VISION LIVE program...
-powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing '%RAW%/vision_live.py' -OutFile 'vision_live.py'; Invoke-WebRequest -UseBasicParsing '%RAW%/requirements-live.txt' -OutFile 'requirements-live.txt'"
+powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing '%RAW%/vision_live.py' -OutFile 'vision_live.new' -TimeoutSec 40; if ((Get-Item 'vision_live.new').Length -gt 100000) { Move-Item -Force 'vision_live.new' 'vision_live.py' } } catch { }; try { Invoke-WebRequest -UseBasicParsing '%RAW%/requirements-live.txt' -OutFile 'requirements-live.txt' -TimeoutSec 20 } catch { }"
 if not exist vision_live.py (
   echo  Could not download the program. Check the internet connection and try again.
   pause
   exit /b
 )
-"!PYEXE!" -m pip install --quiet --disable-pip-version-check -r requirements-live.txt
+fc /b requirements-live.txt requirements-live.done >nul 2>&1
+if errorlevel 1 (
+  echo  Installing the program's parts (only when they change^)...
+  "!PYEXE!" -m pip install --quiet --disable-pip-version-check --timeout 20 --retries 1 -r requirements-live.txt && copy /y requirements-live.txt requirements-live.done >nul
+)
 
 if not exist settings.env (
   "!PYEXE!" -c "import vision_live as v; v.load_settings()"
