@@ -4780,7 +4780,7 @@ FNO_FALLBACK = ("ABB,ABCAPITAL,ABFRL,ACC,ADANIENSOL,ADANIENT,ADANIGREEN,ADANIPOR
                 "TATASTEEL,TATATECH,TCS,TECHM,TIINDIA,TITAN,TORNTPHARM,TORNTPOWER,TRENT,TVSMOTOR,ULTRACEMCO,UNIONBANK,UNITDSPR,UNOMINDA,UPL,VBL,VEDL,VOLTAS,WIPRO,YESBANK,ZYDUSLIFE").split(",")
 FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "3", "FNO_RR": "2", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
                 "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25",
-                "FNO_TRAIL_ON": "1", "FNO_TRAIL_START": "2", "FNO_TRAIL_STEP": "1", "FNO_TRAIL_BUFFER": "0.1", "FNO_LIVE_AFTER": "10",
+                "FNO_TRADE_PCT": "32", "FNO_TRAIL_ON": "1", "FNO_TRAIL_START": "2", "FNO_TRAIL_STEP": "1", "FNO_TRAIL_BUFFER": "0.1", "FNO_LIVE_AFTER": "10",
                 "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1"}
 
 
@@ -5328,7 +5328,7 @@ class FnoDesk(OpeningLowVol):
         start = self.acct["start"]
         lev = fno_num(self.cfg, "FNO_LEVERAGE")
         used = sum(o["entry"] * o["qty"] for o in self.acct["open"].values())
-        free = max(0.0, start * lev * 0.95 - used)
+        free = max(0.0, min(start * lev * 0.95 - used, start * lev * fno_num(self.cfg, "FNO_TRADE_PCT") / 100.0))     # one trade may use only its share, so 3 can be open together
         pot = pot_of(self)
         if pot is not None and pot.on():
             g = pot.gate("fnodesk", sym, "LONG" if long_ else "SHORT")
@@ -5523,6 +5523,7 @@ DESK_FIELDS = [
     ("FNO_MIN_SCORE", "Smallest quality score (out of 100)", "num", 40, 95, "Only setups scoring at least this are taken. Higher = fewer, safer trades."),
     ("FNO_MAX_STOP_PCT", "Biggest stop distance (%)", "num", 0.2, 3, "A setup whose stop is further than this from entry is skipped."),
     ("FNO_MIN_STOP_PCT", "Smallest stop distance (%)", "num", 0.05, 1, "Stops tighter than this are just noise and are skipped."),
+    ("FNO_TRADE_PCT", "Most money in one trade (% of money)", "num", 10, 100, "32 means three trades can be open together. 100 lets one trade use everything."),
     ("FNO_RISK_PCT", "Risk per trade (% of money)", "num", 0.1, 5, "If a trade hits its first stop you lose about this much."),
     ("FNO_MAX_DAILY_LOSS_PCT", "Daily loss limit (% of money)", "num", 0.5, 10, "When the day's loss reaches this, no new trade opens."),
     ("FNO_RR", "First target (R)", "num", 1, 6, "1 R = the distance from entry to the stop. Used for the size/charges check."),
