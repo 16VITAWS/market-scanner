@@ -53,7 +53,7 @@ function liveHtml(F,ch,L){
  const picks=(F.selected||[]).map(x=>`<li><b>${E(x)}</b> <span class="mut">${E((au.why||{})[x]||(au.pinned?'chosen by you':''))}</span></li>`).join('');
  const oneCard=`<div class="card"><h3>One desk: F&amp;O + 5-minute + Fibonacci, one pot, one market side ${au.on&&!au.pinned&&!au.stopped?'<span class="tag PAPER">AUTO</span>':'<span class="tag">'+(au.pinned?'YOUR LIST':au.stopped?'STOPPED':'auto off')+'</span>'}</h3>
   ${PT&&PT.on?`<div class="row">${pill('Pot ₹',N(PT.capital,0))}${pill('In open trades ₹',N(PT.invested,0))}${pill('Free ₹',N(PT.free,0))}${pill('Net today ₹',S(PT.net),C(PT.net))}${pill('Target ₹',N(PT.target,0))}${pill('Pot status',E(PT.status),PT.status==='DONE'?'pos':PT.status==='ASKING'?'neg':'')}</div>`:'<p class="mut">Pot data not available (older runner).</p>'}
-  <p class="mut" style="font-size:12px">The F&amp;O desk and the 5-minute strategy are the SAME rule, so they are merged: the desk picks the F&amp;O stocks itself after the 09:20 market side (stocks already moving the same way as the market). Fibonacci shares the same pot, never holds a stock another strategy holds, and trades only the market side. ${E(au.note||'')}</p>
+  <p class="mut" style="font-size:12px">The F&amp;O desk and the 5-minute strategy are the SAME rule, so they are merged: the desk picks the F&amp;O stocks itself after the 09:20 market side (stocks already moving the same way as the market). In one-desk mode (the default) the swing, Fibonacci and option strategies stay quiet: only this desk trades, never more than your daily limit. Winners ride a climbing stop (1:2, then 1:3, ...). Change every number in Desk settings above. ${E(au.note||'')}</p>
   ${picks?`<ul style="columns:2;line-height:1.5">${picks}</ul>`:'<p class="mut">No stock picked yet - the desk waits for the 09:20 market side.</p>'}
   <div class="row"><button class="btn sm" id="fnAuto">↺ Back to AUTO choosing</button></div>
   <h4 style="margin:10px 0 2px">All open paper trades (every strategy)</h4><div style="overflow:auto"><table><thead><tr><th>Strategy</th><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Target</th></tr></thead><tbody>${fnoOpen+fopen||'<tr><td colspan="7" class="mut">Nothing open.</td></tr>'}</tbody></table></div>
@@ -92,7 +92,7 @@ function chartHtml(d){
   if(i%Math.ceil(n/12)===0)svg+=`<text x="${x(i)}" y="${H-3}" fill="#8d99ae" font-size="9" text-anchor="middle">${c.hm}</text>`});
  let pts='';d.vwap.forEach((v,i)=>{if(v)pts+=(pts?' L':'M')+x(i)+' '+y(v)});if(pts)svg+=`<path d="${pts}" fill="none" stroke="#e9c46a" stroke-width="1.5"/><text x="${pad+2}" y="${top+20}" fill="#e9c46a" font-size="9">— VWAP (average price paid today)</text>`;
  const hl=(p,col,lab,dash)=>`<line x1="${pad}" x2="${W-pad}" y1="${y(p)}" y2="${y(p)}" stroke="${col}" stroke-width="1.4"${dash?' stroke-dasharray="6 4"':''}/><text x="${W-pad-2}" y="${y(p)-3}" fill="${col}" font-size="10" text-anchor="end" font-weight="700">${lab} ${N(p)}</text>`;
- if(pos){svg+=hl(pos.entry,'#4ea8ff','ENTRY')+hl(pos.stop,'#ff5d5d','STOP (loss limit)')+hl(pos.target,'#3ddc97','TARGET')}
+ if(pos){svg+=hl(pos.entry,'#4ea8ff','ENTRY')+hl(pos.stop,'#ff5d5d',pos.locked_r!=null?'LOCKED STOP '+pos.locked_r+'R':'STOP (loss limit)')+hl(pos.target,'#3ddc97',pos.trail?'NEXT LEVEL':'TARGET')}
  else if(plan&&d.state==='SETUP'){svg+=hl(plan.entry,'#4ea8ff','PLAN entry',1)+hl(plan.stop,'#ff5d5d','stop',1)+hl(plan.t['1:3']||plan.t[Object.keys(plan.t)[1]],'#3ddc97','target',1)}
  const mark=(ts,p,lab,col,up,tt)=>{const i=idx(ts);if(i==null)return '';const cx=x(i),cy=y(p),s=up?`${cx},${cy+2} ${cx-6},${cy+13} ${cx+6},${cy+13}`:`${cx},${cy-2} ${cx-6},${cy-13} ${cx+6},${cy-13}`;return `<polygon points="${s}" fill="${col}" stroke="#fff" stroke-width=".8"><title>${E(tt)}</title></polygon><text x="${cx}" y="${up?cy+25:cy-16}" fill="${col}" font-size="10" font-weight="800" text-anchor="middle">${lab}</text>`};
  (d.trades||[]).forEach(t=>{const L=t.dir==='LONG';svg+=mark(t.opened_t,t.entry,L?'BUY':'SELL SHORT',L?'#3ddc97':'#ff5d5d',L,`${L?'Bought':'Sold short'} ${t.qty} @ ${t.entry}`)+mark(t.closed_t,t.exit,(t.exit_reason==='TARGET'?'TARGET ':t.exit_reason+' ')+S(t.net),t.net>=0?'#3ddc97':'#ff5d5d',!L,`Exit ${t.exit_reason} @ ${t.exit}: ${S(t.net)}`)});
@@ -128,6 +128,7 @@ R.fnodesk=async function(){
  const wireLive=()=>{$$('[data-chart]',el).forEach(b=>b.onclick=async()=>{X.sym=b.dataset.chart;X.ch=null;$('#fnChart',el).innerHTML=chartHtml(null);await loadChart();$('#fnChart',el).innerHTML=chartHtml(X.ch);$('#fnChartCard',el).scrollIntoView({behavior:'smooth'})})};
  if(!$('#fnPick',el)){
   el.innerHTML=`<style>.pos{color:#2a9d8f}.neg{color:#d62828}</style><h1>One desk <span class="tag PAPER">PAPER</span></h1><p class="sub">F&amp;O, 5-minute and Fibonacci in one place: one ₹15,000 pot, one market side, one chart. The desk chooses and starts by itself after 09:20; you can still pin your own stocks below.</p>
+  <div id="deskSet"></div>
   <div id="fnRules"></div>
   <div class="card"><h3>Optional: pin your own F&amp;O stocks (switches auto-choosing off for today)</h3><div id="fnPick"><p class="mut">loading…</p></div>
   <div class="row" style="margin-top:8px"><button class="btn" id="fnSave">Save selection</button><button class="btn" id="fnStart">▶ Start algo (paper)</button><button class="btn sm grey" id="fnStop">■ Stop (no new trades)</button><span id="fnMsg" class="mut"></span></div></div>
@@ -144,6 +145,6 @@ R.fnodesk=async function(){
   if(X.sym)await loadChart();
   $('#fnRules',el).innerHTML=`<div class="card"><h3>Your rules (enforced by the program)</h3><ul class="mut" style="line-height:1.6">${(F.rules||[]).map(r=>'<li>'+E(r)+'</li>').join('')}</ul><p class="mut" style="font-size:12px">${E(F.note)}</p></div>`;
   if(!$('#fnQ',el)||force)drawPicker();else{$('#fnMsg',el).textContent=X.msg}
-  $('#fnLive',el).innerHTML=liveHtml(F,X.ch,L);wireLive();const ab=$('#fnAuto',el);if(ab)ab.onclick=async()=>{const r=await post('/fno/auto',{});X.msg=r.msg||'';X.sel=null;paint(true)}};
+  $('#fnLive',el).innerHTML=liveHtml(F,X.ch,L);wireLive();if(window.deskSettings)window.deskSettings($('#deskSet',el));const ab=$('#fnAuto',el);if(ab)ab.onclick=async()=>{const r=await post('/fno/auto',{});X.msg=r.msg||'';X.sel=null;paint(true)}};
  await paint(true);clearInterval(R.fnodesk.t);R.fnodesk.t=setInterval(()=>{const a=document.activeElement;if(a&&a.id==='fnQ')return;paint(false)},6000)};
 })();
