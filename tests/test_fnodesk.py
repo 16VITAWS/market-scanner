@@ -348,6 +348,7 @@ def test_auto_mode_picks_stocks_moving_with_the_market_side_and_starts_itself(tm
     book.q["AAA"].update(p=102.0, pc=100.0, v=500, recv=t); book.q["BBB"].update(p=100.1, pc=100.0, v=900, recv=t); book.q["CCC"].update(p=98.0, pc=100.0, v=900, recv=t)
     d.selected = []
     d.breadth = {"status": "OK", "locked": True, "side": 1, "up": 3, "down": 1, "flat": 0, "counted": 4, "pct_up": 75, "note": "t"}
+    d.cfg["FNO_SECTOR"] = "0"                        # this test is about the older "move with the market" picker
     d.auto_pick()
     assert d.selected == ["AAA"] and d.running() and "same side as the market" in d.auto_why["AAA"]       # BBB moved too little, CCC fell against a bullish market
     assert d.view()["auto"]["on"] and not d.view()["auto"]["pinned"]
@@ -359,6 +360,7 @@ def test_auto_mode_picks_stocks_moving_with_the_market_side_and_starts_itself(tm
 def test_auto_mode_waits_for_the_market_side_and_your_own_choice_switches_it_off(tmp_path, monkeypatch):
     d, book = desk(tmp_path, monkeypatch)
     d.selected = []
+    d.cfg["FNO_SECTOR"] = "0"
     d.auto_pick()
     assert d.selected == [] and "09:20" in d.auto_note                                                  # no market side yet: nothing is guessed
     d.breadth = {"status": "OK", "locked": True, "side": 1}
@@ -466,3 +468,59 @@ def test_three_trades_can_be_open_together_inside_the_15000_and_a_fourth_waits(t
     assert sorted(d.acct["open"]) == ["AAA", "BBB", "CCC"] and d.acct["trades_today"] == 3
     assert sum(o["entry"] * o["qty"] for o in d.acct["open"].values()) <= 15000
     assert d.sym["DDD"]["state"] == "REJECTED" and "allowed" in d.sym["DDD"]["reason"]
+
+
+def _sector_desk(tmp_path, monkeypatch, side=1):
+    syms = tuple("ABCDEFGHIJKL")
+    d, book = desk(tmp_path, monkeypatch, syms=syms)
+    monkeypatch.setattr(V, "SECTOR_OF", {**{x: "Up" for x in "ABCD"}, **{x: "Down" for x in "EFGH"}, **{x: "Flat" for x in "IJKL"}})
+    d.universe = list(syms); d.selected = []
+    t, src = NOW.timestamp(), V.LIVE_SRC[0]
+    moves = {**{x: 2.0 for x in "ABCD"}, **{x: -2.0 for x in "EFGH"}, **{x: 0.1 for x in "IJKL"}}
+    for x, m in moves.items():
+        book.q[x].update(p=100 * (1 + m / 100), pc=100.0, v=900, recv=t, src=src)
+        d.pd[x] = {"h": 101.0, "l": 99.0}
+    d.pd["D"] = {"h": 103.0, "l": 99.0}                      # D: strong sector, but not above yesterday's high
+    d.pd["H"] = {"h": 101.0, "l": 97.0}                      # H: weak sector, but not below yesterday's low
+    d.breadth = {"status": "OK", "locked": True, "side": side, "up": 3, "down": 1, "flat": 0, "counted": 4, "pct_up": 75, "note": "t"}
+    return d, book
+
+
+def test_sector_scan_keeps_gainer_sector_stocks_above_yesterdays_high_and_ranks_by_open_interest(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, 1)
+    for x, (oi, poi) in {"A": (130, 100), "B": (110, 100), "C": (90, 100), "D": (500, 100)}.items():
+        d.stock_futs[x] = f"FUT {x}"; book.q[f"FUT {x}"] = {"oi": oi, "poi": poi}
+    d.sector_pick(560, NOW)                                              # 09:20: shortlist only
+    assert d.sector_info["status"] == "SHORTLIST" and d.sector_info["sector"] == "Up" and d.selected == []
+    assert sorted(c["sym"] for c in d.sector_info["candidates"]) == ["A", "B", "C"]      # D is not above yesterday's high
+    assert any(r["sym"] == "D" for r in d.sector_info["rejected"])
+    d.cfg["FNO_OI_TOP"] = "2"
+    d.sector_pick(565, NOW)                                              # 09:25: biggest rise in open interest, only rising OI
+    assert d.sector_info["status"] == "PICKED" and d.selected == ["A", "B"] and d.pick_dir == {"A": 1, "B": 1}
+    assert "futures OI +30.0%" in d.auto_why["A"]
+
+
+def test_sector_scan_loser_sector_and_missing_oi_is_marked_not_invented(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, -1)
+    d.sector_pick(565, NOW)                                              # no futures data at all
+    assert d.sector_info["sector"] == "Down" and d.pick_dir and set(d.pick_dir) == {"E", "F", "G"} and set(d.pick_dir.values()) == {-1}   # H not below yesterday's low
+    assert "OI NOT CONFIRMED" in d.auto_why["E"] and "H" not in d.selected
+    d2, _ = _sector_desk(tmp_path, monkeypatch, -1)
+    d2.cfg["FNO_OI_REQUIRED"] = "1"; d2.sector_pick(565, NOW)
+    assert d2.selected == [] and d2.sector_info["status"] == "NO PICK"
+
+
+def test_chosen_stock_side_follows_its_sector_and_indexes_are_refused_for_options(tmp_path, monkeypatch):
+    d, _ = _sector_desk(tmp_path, monkeypatch, 1)
+    d.sector_pick(565, NOW)
+    assert d.pick_dir.get("A") == 1
+    class P:
+        def on(s): return True
+        def one_desk(s): return True
+        def opt_on(s): return True
+        def capital(s): return 15000.0
+        app = type("A", (), {"fno": d})()
+    ct = V.ChainTrader({}, V.Book(), lambda a, b: None, path=str(tmp_path / "c.json")); ct.pot = P()
+    ce, pe = {"type": "CE", "ask": 20.0}, {"type": "PE", "ask": 20.0}
+    assert ct.desk_block(ce, 100, "A") is None and "only a CE" in ct.desk_block(pe, 100, "A")
+    assert "not chosen" in ct.desk_block(ce, 100, "Z") and "indexes are not traded" in ct.desk_block(ce, 100, "NIFTY")
