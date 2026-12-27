@@ -1136,8 +1136,8 @@ def sh_option_legs(http, sig):
 
 
 # ------------------------------------------------------------------ AI option chain (CE/PE auto-selection)
-CHAIN_DEFAULTS = {"OPT_CHAIN_UNDERLYINGS": "NIFTY,BANKNIFTY", "OPT_CHAIN_STRIKES": "5", "OPT_MIN_DTE": "1", "OPT_MIN_SCORE": "75",
-                  "OPT_MAX_SPREAD_PCT": "3", "OPT_SL_PCT": "30", "OPT_RR": "2", "OPT_MAX_TRADES_DAY": "2", "OPT_LOTS": "1",
+CHAIN_DEFAULTS = {"OPT_CHAIN_UNDERLYINGS": "NIFTY,BANKNIFTY", "OPT_CHAIN_STRIKES": "5", "OPT_MIN_DTE": "1", "OPT_MIN_SCORE": "75", "OPT_MONEY_PCT": "60", "OPT_MAX_LOSS_PCT": "5",
+                  "OPT_MAX_SPREAD_PCT": "3", "OPT_SL_PCT": "25", "OPT_RR": "2", "OPT_MAX_TRADES_DAY": "3", "OPT_LOTS": "1",
                   "OPT_W_LIQ": "25", "OPT_W_SPREAD": "15", "OPT_W_MONEY": "30", "OPT_W_MOM": "20", "OPT_W_OI": "10",
                   "OPT_NO_ENTRY_BEFORE": "09:30", "OPT_NO_ENTRY_AFTER": "14:30", "OPT_FORCE_EXIT": "15:15", "OPT_STALE_S": "5"}
 
@@ -1392,6 +1392,8 @@ class ChainTrader:
             why_not = "lot size unknown"
         if not why_not and getattr(self, "pot", None) is not None:
             why_not = self.pot.entry_block("chain", k["ask"] * qty)
+        if not why_not:
+            why_not = self.desk_block(k, qty)
         if why_not:
             if first:
                 self.log(f"{k['tsym']} NOT executed: {why_not}", "SIGNAL_REJECTED", symbol=sym, signal_id=sig_id)
@@ -1425,6 +1427,29 @@ class ChainTrader:
         J("POSITION_OPENED", f"PAPER BUY_OPEN {qty} {k['tsym']} @ {fill:.2f} - score {dec['score']}, SL {stop}, target {target}", price=fill, stop=stop, target=target)
         self.notify("16VITAWS paper option BUY", f"{dec['decision']} {k['tsym']} @ {fill:.2f}, SL {stop}, T {target} (paper)")
 
+    def desk_block(self, k, qty):
+        """One-desk rules for options: the market side (advances vs declines, locked at 09:20) decides CE or PE; one lot must fit the money and loss limits."""
+        pot = getattr(self, "pot", None)
+        if pot is None or not pot.on() or not pot.one_desk() or not pot.opt_on():
+            return None
+        fn = getattr(pot.app, "fno", None)
+        if fn is None:
+            return None
+        mdir = getattr(fn, "mdir", None)
+        if mdir not in (1, -1):
+            return "the market side is not decided yet (advances vs declines at 09:20) - no option trade"
+        want = "CE" if mdir == 1 else "PE"
+        if k["type"] != want:
+            return f"market side is {'bullish' if mdir == 1 else 'bearish'} (from {getattr(fn, 'side_src', 'NIFTY')}) - only a {want} may be bought, not a {k['type']}"
+        cap, cost, sl = pot.capital(), k["ask"] * qty, float(self.c("OPT_SL_PCT")) / 100
+        mc = cap * float(self.c("OPT_MONEY_PCT")) / 100
+        if cost > mc:
+            return f"one lot costs Rs {cost:,.0f}, more than the Rs {mc:,.0f} one option trade may use ({self.c('OPT_MONEY_PCT')}% of the pot)"
+        ml = cap * float(self.c("OPT_MAX_LOSS_PCT")) / 100
+        if cost * sl > ml:
+            return f"if the {self.c('OPT_SL_PCT')}% stop is hit this loses about Rs {cost * sl:,.0f}, more than the Rs {ml:,.0f} allowed on one option trade"
+        return None
+
     def manage(self, dec=None):
         o = self.s["open"]
         q = self.book.get(o["sym"])
@@ -1438,7 +1463,19 @@ class ChainTrader:
             o["stop"] = o["entry"]
             self.log(f"{o['tsym']}: +1R reached - stop moved to break-even {o['entry']:.2f} (was {old:.2f})", "SL_UPDATED", symbol=o["sym"],
                      trade_id=o.get("trade_id"), old=old, new=o["stop"]); old = o["stop"]
-        if risk > 0 and o["high"] >= o["entry"] + 1.5 * risk:
+        ladder = fno_num(self.cfg, "FNO_TRAIL_ON") >= 0.5
+        if ladder and risk > 0:                                   # profit ladder: at 2R the stop jumps just under 2R, at 3R just under 3R, ...
+            mr = (o["high"] - o["entry"]) / risk
+            st_, sp_, bf_ = fno_num(self.cfg, "FNO_TRAIL_START"), max(0.1, fno_num(self.cfg, "FNO_TRAIL_STEP")), fno_num(self.cfg, "FNO_TRAIL_BUFFER")
+            if mr >= st_:
+                lvl = st_ + math.floor((mr - st_) / sp_ + 1e-9) * sp_
+                ns = round(o["entry"] + (lvl - bf_) * risk, 2)
+                if ns > o["stop"]:
+                    o["stop"], o["locked_r"] = ns, round(lvl - bf_, 2)
+                    o["target"] = round(o["entry"] + (lvl + sp_) * risk, 2)
+                    self.log(f"{o['tsym']}: reached {mr:.2f}R - stop moved {old:.2f} -> {ns:.2f} (locks {lvl - bf_:.2f}R)", "SL_UPDATED", symbol=o["sym"], trade_id=o.get("trade_id"), old=old, new=ns)
+                    old = ns
+        if (not ladder) and risk > 0 and o["high"] >= o["entry"] + 1.5 * risk:
             trail = round(o["high"] - risk, 2)
             if trail > o["stop"]:
                 o["stop"] = trail                                 # stops only ever move up, never loosen
@@ -1447,7 +1484,7 @@ class ChainTrader:
         why = kind = None
         if bid <= o["stop"]:
             why, kind = f"stop {o['stop']:.2f} hit", ("TRAILING_STOP" if o["stop"] > o["entry"] - risk + 0.001 else "STOP_LOSS")
-        elif bid >= o["target"]:
+        elif (not ladder) and bid >= o["target"]:
             why, kind = f"target {o['target']:.2f} hit", "TARGET"
         elif now().time() >= dt.time(*map(int, self.c("OPT_FORCE_EXIT").split(":"))):
             why, kind = "end-of-day exit", "END_OF_DAY"
@@ -5455,6 +5492,8 @@ class FnoDesk(OpeningLowVol):
                 f"Small stop: at most {fno_num(c, 'FNO_MAX_STOP_PCT'):g}% from entry (and not under {fno_num(c, 'FNO_MIN_STOP_PCT'):g}%, which is just noise)",
                 (f"Big target, no ceiling: at 1:{fno_num(c, 'FNO_TRAIL_START'):g} the stop jumps just under that level, at 1:{fno_num(c, 'FNO_TRAIL_START') + fno_num(c, 'FNO_TRAIL_STEP'):g} it jumps again, and so on while the price keeps going - a reversal still leaves at least the last locked level"
                  if fno_num(c, 'FNO_TRAIL_ON') >= 0.5 else f"Big target: 1:{fno_num(c, 'FNO_RR'):g} (you risk 1 to make {fno_num(c, 'FNO_RR'):g})"),
+                (f"Options in the same desk: NIFTY/BANKNIFTY CE on a bullish day, PE on a bearish day (same advances/declines side), score {c.get('OPT_MIN_SCORE') or CHAIN_DEFAULTS['OPT_MIN_SCORE']}+, one lot must fit {c.get('OPT_MONEY_PCT') or CHAIN_DEFAULTS['OPT_MONEY_PCT']}% of the money and lose at most {c.get('OPT_MAX_LOSS_PCT') or CHAIN_DEFAULTS['OPT_MAX_LOSS_PCT']}% at its {c.get('OPT_SL_PCT') or CHAIN_DEFAULTS['OPT_SL_PCT']}% stop; stocks and options share the {int(fno_num(c, 'FNO_MAX_TRADES'))} trades a day"
+                 if str(c.get("POT_OPTIONS") or "1").strip().lower() not in ("0", "off", "no", "false") else "Options: switched off in the desk settings"),
                 f"Risk per trade {fno_num(c, 'FNO_RISK_PCT'):g}% of capital (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_RISK_PCT') / 100:,.0f}); daily loss limit {fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT'):g}% (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT') / 100:,.0f})",
                 f"Market side at 09:20 from breadth: {fno_num(c, 'FNO_BREADTH_BULL'):g}% or more of F&O stocks advancing = bullish (buys only); {fno_num(c, 'FNO_BREADTH_BEAR'):g}% or less = bearish (sells only); in between = no trade. If breadth data is missing, NIFTY's direction is used and the screen says so",
                 "Buys only if all 3 opening candles close above yesterday's high; sells only if all 3 close below yesterday's low (yesterday's high/low from Shoonya history - if missing, no trade)",
@@ -5499,7 +5538,7 @@ def fno_chart_json(app, sym):
 
 
 
-POT_DEFAULTS = {"POT_ON": "1", "POT_CAPITAL": "15000", "POT_TARGET": "1000", "POT_ASK_SECS": "120", "POT_KEEP_MIN": "15", "POT_JUDGE_TRADES": "10", "POT_ONE_DESK": "1"}
+POT_DEFAULTS = {"POT_ON": "1", "POT_CAPITAL": "15000", "POT_TARGET": "1000", "POT_ASK_SECS": "120", "POT_KEEP_MIN": "15", "POT_JUDGE_TRADES": "10", "POT_ONE_DESK": "1", "POT_OPTIONS": "1"}
 
 
 def pot_num(cfg, k):
@@ -5534,6 +5573,11 @@ DESK_FIELDS = [
     ("FNO_CUTOFF", "No new trades after (HH:MM)", "time", 0, 0, "Open trades are still managed until the 15:15 square-off."),
     ("POT_TARGET", "Daily net profit to bank (Rs)", "num", 100, 100000, "At this net profit (all charges paid) you are asked whether to close everything."),
     ("POT_ONE_DESK", "One desk only (1 = on, 0 = let other strategies trade too)", "num", 0, 1, "On: swing, Fibonacci and option strategies stay quiet; only this desk trades."),
+    ("POT_OPTIONS", "Option chain (NIFTY/BANKNIFTY CE/PE) in the desk (1 = on, 0 = off)", "num", 0, 1, "On: the desk also buys a CE on a bullish day or a PE on a bearish day, under the same pot, trade limit and ladder."),
+    ("OPT_MIN_SCORE", "Smallest option score (out of 100)", "num", 50, 95, "The option-chain engine must score the contract at least this."),
+    ("OPT_SL_PCT", "Option stop (% of the premium paid)", "num", 5, 60, "A bought option is sold when its price falls this far."),
+    ("OPT_MONEY_PCT", "Most money in one option trade (% of money)", "num", 10, 100, "One lot must cost no more than this share of the pot."),
+    ("OPT_MAX_LOSS_PCT", "Most loss on one option trade (% of money)", "num", 0.5, 20, "If the lot x the option stop is more than this, the trade is skipped."),
     ("FNO_BREADTH_BULL", "Market bullish when % advancing is at least", "num", 50, 80, "Decided at 09:20 from the F&O stocks. Buys only on a bullish day."),
     ("FNO_BREADTH_BEAR", "Market bearish when % advancing is at most", "num", 20, 50, "Sells only on a bearish day. In between = no trade."),
     ("FNO_LIVE_AFTER", "Closed paper trades before you may ask for live", "num", 5, 200, "Live trading stays locked until you approve it yourself."),
@@ -5594,7 +5638,7 @@ def desk_view(app):
     net = round(sum(float(t.get("net") or 0) for t in closed), 2)
     wins = sum(1 for t in closed if float(t.get("net") or 0) > 0)
     need = int(fno_num(c, "FNO_LIVE_AFTER"))
-    return {"fields": [{"key": k, "label": lb, "kind": kd, "min": lo, "max": hi, "help": h, "value": str(c.get(k) or (POT_DEFAULTS.get(k) if k in POT_DEFAULTS else FNO_DEFAULTS.get(k)))}
+    return {"fields": [{"key": k, "label": lb, "kind": kd, "min": lo, "max": hi, "help": h, "value": str(c.get(k) or POT_DEFAULTS.get(k) or FNO_DEFAULTS.get(k) or CHAIN_DEFAULTS.get(k))}
                        for k, lb, kd, lo, hi, h in DESK_FIELDS],
             "paper": {"trades": n, "wins": wins, "net": net, "win_rate": round(wins * 100.0 / n, 1) if n else None, "needed": need,
                       "ready": n >= need and net > 0,
@@ -5818,12 +5862,34 @@ class DayPot:
             pass
         return None
 
+    def one_desk(self):
+        return str(self.cfg.get("POT_ONE_DESK") or POT_DEFAULTS["POT_ONE_DESK"]).strip().lower() not in ("0", "off", "no", "false")
+
+    def opt_on(self):
+        return str(self.cfg.get("POT_OPTIONS") or POT_DEFAULTS["POT_OPTIONS"]).strip().lower() not in ("0", "off", "no", "false")
+
+    def desk_count(self):
+        """Trades the one desk took today: stocks + options together (open ones count too)."""
+        app, d = self.app, now().date().isoformat()
+        fn, ct = getattr(app, "fno", None), getattr(app, "chain_tr", None)
+        n = int(fn.acct.get("trades_today") or 0) if fn is not None else 0
+        if ct is not None:
+            n += len(ct.today_trades()) + (1 if (ct.s.get("open") or {}).get("entry_time", "")[:10] == d else 0)
+        return n
+
     def gate(self, who, sym=None, direction=None):
         """Reason a strategy may NOT open a new trade right now, or None."""
         if not self.on():
             return None
-        if who != "fnodesk" and str(self.cfg.get("POT_ONE_DESK") or POT_DEFAULTS["POT_ONE_DESK"]).strip().lower() not in ("0", "off", "no", "false"):
+        if who != "fnodesk" and self.one_desk() and not (who == "chain" and self.opt_on()):
             return "one-desk mode: only the merged F&O + 5-minute desk opens trades (turn it off in the desk settings to let the other strategies trade too)"
+        if who in ("fnodesk", "chain"):
+            mx = int(fno_num(self.cfg, "FNO_MAX_TRADES"))
+            if self.desk_count() >= mx:
+                return f"the desk already took its {mx} trades today (stocks and options together)"
+            lim = self.capital() * fno_num(self.cfg, "FNO_MAX_DAILY_LOSS_PCT") / 100.0
+            if self.current()["net"] <= -lim:
+                return f"daily loss limit reached (net {self.current()['net']:+,.0f}, limit -{lim:,.0f}) - no new trade today"
         if sym:
             h = self.held_by(sym)
             if h and h != who:
