@@ -454,3 +454,15 @@ def test_paper_record_progress_toward_live_is_shown_and_live_stays_locked(tmp_pa
         d.acct["closed"].append({"net": 50.0 if i < 6 else -20.0})
     v = V.desk_view(A())
     assert v["paper"]["trades"] == 10 and v["paper"]["ready"] and "YOU approve" in v["paper"]["note"] and any(f["key"] == "FNO_MIN_SCORE" for f in v["fields"])
+
+
+def test_three_trades_can_be_open_together_inside_the_15000_and_a_fourth_waits(tmp_path, monkeypatch):
+    d, _ = desk(tmp_path, monkeypatch, syms=("AAA", "BBB", "CCC", "DDD"))
+    monkeypatch.setattr(d, "subscribe", lambda: None)
+    d.universe.append("DDD")
+    d.command("/fno/select", {"symbols": ["AAA", "BBB", "CCC", "DDD"]}); d.command("/fno/start", {})
+    for _ in range(6):
+        d._last = 0; d.step("OPEN")
+    assert sorted(d.acct["open"]) == ["AAA", "BBB", "CCC"] and d.acct["trades_today"] == 3
+    assert sum(o["entry"] * o["qty"] for o in d.acct["open"].values()) <= 15000
+    assert d.sym["DDD"]["state"] == "REJECTED" and "allowed" in d.sym["DDD"]["reason"]
