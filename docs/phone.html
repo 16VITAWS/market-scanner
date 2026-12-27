@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>16VITAWS on your phone</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0B1220">
+<style>
+body{margin:0;background:#0B1220;color:#E8EEF8;font:16px/1.5 system-ui,sans-serif;padding:16px;max-width:640px;margin:auto}
+h1{font-size:22px;margin:8px 0}h2{font-size:17px;margin:22px 0 6px}
+.card{background:#111A2C;border:1px solid #ffffff22;border-radius:12px;padding:12px 14px;margin:10px 0}
+code{display:block;background:#050A14;border-radius:8px;padding:10px;word-break:break-all;font-size:14px;color:#9BE7C4;margin:8px 0}
+button,a.b{display:inline-block;background:#2FE39A;color:#032;border:0;border-radius:9px;padding:11px 16px;font-weight:800;font-size:16px;text-decoration:none;cursor:pointer;margin:4px 6px 4px 0}
+button.g{background:transparent;color:#E8EEF8;border:1px solid #ffffff55}
+.m{opacity:.75;font-size:13px}ol{padding-left:20px}li{margin:6px 0}
+</style></head><body>
+<h1>📱 16VITAWS on your phone</h1>
+<p class="m">The same trading desk runs on your Android phone, so it keeps working when the laptop is off. Paper mode only. You log in to Shoonya yourself each morning.</p>
+
+<div class="card"><b>Step 1 - install the portal as an app</b><br>
+<button id="inst" hidden>⬇ Install 16VITAWS app</button>
+<a class="b" href="./#algo">Open the portal</a>
+<div class="m" id="instNote">In Chrome: ⋮ menu → <b>Install app</b> (or Add to Home screen).</div></div>
+
+<div class="card"><b>Step 2 - install Termux (the engine that runs it)</b>
+<ol><li>Open <b>f-droid.org</b> on your phone and install the <b>F-Droid</b> app.</li><li>In F-Droid search and install <b>Termux</b>. (Do not use the Play Store version - it is outdated.)</li><li>Optional but recommended: also install <b>Termux:Boot</b> and <b>Termux:Widget</b> from F-Droid.</li></ol></div>
+
+<div class="card"><b>Step 3 - one command</b><br>Open Termux, paste this, press Enter, and answer the 3 questions with your Shoonya details:
+<code id="cmd">curl -fsSL https://16vitaws.github.io/market-scanner/termux-setup.sh | bash</code>
+<button id="cp">Copy command</button><span class="m" id="cpm"></span></div>
+
+<div class="card"><b>Step 4 - keep it alive</b>
+<ol><li>Android Settings → Apps → Termux → Battery → <b>Unrestricted</b> (otherwise Android stops it).</li><li>Keep the phone charging during market hours.</li><li>Each morning: open the portal → <b>Login to Shoonya</b> → log in on Shoonya's own page.</li></ol>
+Later you can start it with the <b>16VITAWS-START</b> widget button, or by typing <code style="display:inline;padding:2px 6px">vision</code> in Termux. To stop: <code style="display:inline;padding:2px 6px">~/vision_live/stop.sh</code></div>
+
+<h2>Good to know</h2>
+<div class="card m">• Your Shoonya details stay only on the phone. • It is the same program as the laptop; it updates itself from GitHub each time it starts. • If the phone is switched off or Android kills Termux, trading pauses and open paper trades are managed again when it restarts. • Do not run the phone and the laptop at the same time with the same Shoonya login. • Chrome may ask to allow access to devices on your network the first time: tap <b>Allow</b> (it only talks to your own phone).</div>
+<script>
+const b=document.getElementById('cp');b.onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById('cmd').innerText);document.getElementById('cpm').textContent=' Copied'}catch(e){document.getElementById('cpm').textContent=' Press and hold the command to copy it'}};
+let dp=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;const i=document.getElementById('inst');i.hidden=false;i.onclick=async()=>{dp.prompt();await dp.userChoice;i.hidden=true}});
+</script></body></html>
