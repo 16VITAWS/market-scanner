@@ -3361,8 +3361,8 @@ class QuietServer(ThreadingHTTPServer):
 
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
-PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto", "/pot/close", "/pot/keep", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/api/pot", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto", "/pot/close", "/pot/keep", "/desk/settings", "/orders/cancel_all", "/live/revoke")
+PORTAL_PATHS = ("/api/state", "/api/pot", "/api/desk", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3452,6 +3452,9 @@ def make_handler(app):
             elif self.path.split("?")[0] == "/api/ping":                 # tiny and instant: lets the portal tell "runner closed" from "slow network"
                 b = json.dumps({"ok": True, "t": time.time(), "feed": (app.feed.health() if app.feed else {"state": "NOT STARTED"})}, default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
+            elif self.path == "/api/desk":
+                b = json.dumps(desk_view(app), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors()
+                self.end_headers(); self.wfile.write(b)
             elif self.path == "/api/pot":
                 b = json.dumps(app.pot.view(), default=str).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors()
                 self.end_headers(); self.wfile.write(b)
@@ -3502,7 +3505,7 @@ def make_handler(app):
                 self.send_error(403); return                # the portal can only stop/pause/resume and close PAPER positions - never buy
             pause_file = os.path.join(os.path.dirname(KILL_FILE), "PAUSED")
             body = {}
-            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto"):
+            if self.path.startswith("/2fa/") or self.path in ("/resume", "/live/enable", "/live/revoke", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto", "/desk/settings"):
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     body = json.loads(self.rfile.read(min(n, 4000)).decode("utf-8", "ignore") or "{}")
@@ -3559,6 +3562,13 @@ def make_handler(app):
             if self.path in ("/pot/close", "/pot/keep"):
                 res = app.pot.command(self.path)
                 b = json.dumps(res).encode()
+                self.send_response(200 if res.get("ok") else 400); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+            if self.path == "/desk/settings":
+                try:
+                    res = desk_apply(app, body if isinstance(body, dict) else {})
+                except Exception as e:  # noqa
+                    res = {"ok": False, "msg": "failed: " + scrub(e, app.cfg)}
+                b = json.dumps(res, default=str).encode()
                 self.send_response(200 if res.get("ok") else 400); self._cors(); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
             if self.path in ("/fno/select", "/fno/start", "/fno/stop", "/fno/auto"):
                 try:
@@ -3881,11 +3891,35 @@ class OpeningLowVol:
         self.acct["cash"] += (-px * qty if long_ else px * qty) - fee
         self.acct["open"][sym] = {"sym": sym, "side": st["side"], "dir": "LONG" if long_ else "SHORT", "qty": qty, "entry": round(px, 2), "stop": st["stop"], "target": round(tgt, 2),
                                   "targets": st["t"], "rr": rr, "risk_amount": round(risk * qty, 2), "reward_amount": round(risk * rr * qty, 2), "entry_fee": fee,
+                                  "risk_ps": round(risk, 4), "trail": 0, "max_r": 0.0,
                                   "opened": now().isoformat(timespec="seconds"), "reason": S["reason"]}
         self.acct["trades_today"] += 1
         S["taken"] = True
         S.update(state="IN TRADE", reason=f"paper {'long' if long_ else 'short'} {qty} @ {px:.2f}, stop {st['stop']:.2f}, target {tgt:.2f}")
         self.save()
+
+    def ratchet(self, o, p, long_):
+        """Profit ladder. Once the trade is 2R in profit (R = the distance from entry to the first stop) the stop jumps to just under the 2R level; at 3R it jumps to just under 3R,
+        and so on for as long as the price keeps climbing. The stop only ever moves in the trade's favour. All numbers come from the desk settings."""
+        rps = float(o.get("risk_ps") or 0)
+        if rps <= 0:
+            return
+        r = ((p - o["entry"]) if long_ else (o["entry"] - p)) / rps
+        if r > float(o.get("max_r") or 0):
+            o["max_r"] = round(r, 3)
+        start, step, buf = fno_num(self.cfg, "FNO_TRAIL_START"), max(0.1, fno_num(self.cfg, "FNO_TRAIL_STEP")), fno_num(self.cfg, "FNO_TRAIL_BUFFER")
+        if float(o.get("max_r") or 0) < start:
+            return
+        lvl = start + math.floor((o["max_r"] - start) / step + 1e-9) * step
+        lock = round(lvl - buf, 3)
+        if o.get("locked_r") is not None and lock <= float(o["locked_r"]):
+            return
+        ns = round(o["entry"] + (lock if long_ else -lock) * rps, 2)
+        if (long_ and ns > o["stop"]) or ((not long_) and ns < o["stop"]):
+            o["stop"], o["locked_r"] = ns, lock
+            o["target"] = round(o["entry"] + (lvl + step if long_ else -(lvl + step)) * rps, 2)
+            o.setdefault("trail_log", []).append(f"{now().strftime('%H:%M:%S')} reached {o['max_r']:.2f}R - stop moved to {ns:.2f} (locks {lock:.2f}R)")
+            self.save()
 
     def manage(self, sym, p, ts_exit=False):
         o = self.acct["open"].get(sym)
@@ -3893,9 +3927,11 @@ class OpeningLowVol:
             return
         long_ = o["dir"] == "LONG"
         hit = None
+        if o.get("trail"):
+            self.ratchet(o, p, long_)
         if (long_ and p <= o["stop"]) or (not long_ and p >= o["stop"]):
-            hit, px = "STOP", min(p, o["stop"]) if long_ else max(p, o["stop"])
-        elif (long_ and p >= o["target"]) or (not long_ and p <= o["target"]):
+            hit, px = ("TRAIL" if o.get("locked_r") is not None else "STOP"), min(p, o["stop"]) if long_ else max(p, o["stop"])
+        elif (not o.get("trail")) and ((long_ and p >= o["target"]) or (not long_ and p <= o["target"])):
             hit, px = "TARGET", o["target"]
         elif ts_exit:
             hit, px = "SQUARE-OFF", p
@@ -3909,7 +3945,7 @@ class OpeningLowVol:
         self.acct["cash"] += (px * o["qty"] if long_ else -px * o["qty"]) - fee
         eq = self.acct["cash"] + sum((x["entry"] * x["qty"] if x["dir"] == "LONG" else -x["entry"] * x["qty"]) for k, x in self.acct["open"].items() if k != sym)
         self.acct["closed"].append({**{k: o[k] for k in ("sym", "side", "dir", "qty", "entry", "stop", "target", "risk_amount", "opened")}, "exit": round(px, 2), "exit_reason": hit,
-                                    "closed": now().isoformat(timespec="seconds"), "gross": round(gross, 2), "charges": round(fee + o["entry_fee"], 2), "net": round(net, 2)})
+                                    "max_r": o.get("max_r"), "locked_r": o.get("locked_r"), "closed": now().isoformat(timespec="seconds"), "gross": round(gross, 2), "charges": round(fee + o["entry_fee"], 2), "net": round(net, 2)})
         del self.acct["open"][sym]
         self.acct["curve"].append(round(self.acct["start"] + sum(t["net"] for t in self.acct["closed"]), 2))
         self.sym.get(sym, {})["state"] = "CLOSED"
@@ -4742,8 +4778,9 @@ FNO_FALLBACK = ("ABB,ABCAPITAL,ABFRL,ACC,ADANIENSOL,ADANIENT,ADANIGREEN,ADANIPOR
                 "ONGC,PAGEIND,PATANJALI,PAYTM,PERSISTENT,PETRONET,PFC,PHOENIXLTD,PIDILITIND,PIIND,PNB,PNBHOUSING,POLICYBZR,POLYCAB,POWERGRID,PRESTIGE,RBLBANK,RECLTD,RELIANCE,"
                 "RVNL,SAIL,SBICARD,SBILIFE,SBIN,SHREECEM,SHRIRAMFIN,SIEMENS,SONACOMS,SRF,SUNPHARMA,SUPREMEIND,SUZLON,SYNGENE,TATACONSUM,TATAELXSI,TATAMOTORS,TATAPOWER,"
                 "TATASTEEL,TATATECH,TCS,TECHM,TIINDIA,TITAN,TORNTPHARM,TORNTPOWER,TRENT,TVSMOTOR,ULTRACEMCO,UNIONBANK,UNITDSPR,UNOMINDA,UPL,VBL,VEDL,VOLTAS,WIPRO,YESBANK,ZYDUSLIFE").split(",")
-FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "2", "FNO_RR": "3", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
+FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "3", "FNO_RR": "2", "FNO_RISK_PCT": "1.5", "FNO_MAX_STOP_PCT": "0.8", "FNO_MIN_STOP_PCT": "0.15",
                 "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25",
+                "FNO_TRAIL_ON": "1", "FNO_TRAIL_START": "2", "FNO_TRAIL_STEP": "1", "FNO_TRAIL_BUFFER": "0.1", "FNO_LIVE_AFTER": "10",
                 "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1"}
 
 
@@ -5316,6 +5353,7 @@ class FnoDesk(OpeningLowVol):
         why = list(S.get("why") or []) + [f"Size: allowed risk Rs {start * lv_num(self.cfg, 'LV_RISK_PCT') / 100:.0f}, stop distance {risk:.2f}/share -> {q_risk} by risk, {q_cap} by free {'margin' if lev > 1 else 'money'} -> bought {qty}. If stopped you lose about Rs {risk * qty:.0f}; at the target you make about Rs {reward:.0f} (before charges Rs {rt:.0f})."]
         self.acct["open"][sym] = {"sym": sym, "side": st["side"], "dir": "LONG" if long_ else "SHORT", "qty": qty, "entry": round(px, 2), "stop": st["stop"], "target": round(tgt, 2),
                                   "targets": st["t"], "rr": rr, "risk_amount": round(risk * qty, 2), "reward_amount": round(reward, 2), "entry_fee": fee, "score": S.get("score"),
+                                  "risk_ps": round(risk, 4), "trail": 1 if fno_num(self.cfg, "FNO_TRAIL_ON") >= 0.5 else 0, "max_r": 0.0,
                                   "opened": now().isoformat(timespec="seconds"), "reason": S["reason"], "why": why}
         self.acct["trades_today"] += 1
         S["taken"] = True
@@ -5415,7 +5453,8 @@ class FnoDesk(OpeningLowVol):
         return [f"Capital Rs {fno_num(c, 'FNO_CAPITAL'):,.0f} (paper) - never more; leverage x{fno_num(c, 'FNO_LEVERAGE'):g}",
                 f"At most {int(fno_num(c, 'FNO_MAX_TRADES'))} trades a day, {int(fno_num(c, 'FNO_MAX_POS'))} open at once; only setups scoring {fno_num(c, 'FNO_MIN_SCORE'):g}/100 or more",
                 f"Small stop: at most {fno_num(c, 'FNO_MAX_STOP_PCT'):g}% from entry (and not under {fno_num(c, 'FNO_MIN_STOP_PCT'):g}%, which is just noise)",
-                f"Big target: 1:{fno_num(c, 'FNO_RR'):g} (you risk 1 to make {fno_num(c, 'FNO_RR'):g})",
+                (f"Big target, no ceiling: at 1:{fno_num(c, 'FNO_TRAIL_START'):g} the stop jumps just under that level, at 1:{fno_num(c, 'FNO_TRAIL_START') + fno_num(c, 'FNO_TRAIL_STEP'):g} it jumps again, and so on while the price keeps going - a reversal still leaves at least the last locked level"
+                 if fno_num(c, 'FNO_TRAIL_ON') >= 0.5 else f"Big target: 1:{fno_num(c, 'FNO_RR'):g} (you risk 1 to make {fno_num(c, 'FNO_RR'):g})"),
                 f"Risk per trade {fno_num(c, 'FNO_RISK_PCT'):g}% of capital (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_RISK_PCT') / 100:,.0f}); daily loss limit {fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT'):g}% (Rs {fno_num(c, 'FNO_CAPITAL') * fno_num(c, 'FNO_MAX_DAILY_LOSS_PCT') / 100:,.0f})",
                 f"Market side at 09:20 from breadth: {fno_num(c, 'FNO_BREADTH_BULL'):g}% or more of F&O stocks advancing = bullish (buys only); {fno_num(c, 'FNO_BREADTH_BEAR'):g}% or less = bearish (sells only); in between = no trade. If breadth data is missing, NIFTY's direction is used and the screen says so",
                 "Buys only if all 3 opening candles close above yesterday's high; sells only if all 3 close below yesterday's low (yesterday's high/low from Shoonya history - if missing, no trade)",
@@ -5460,7 +5499,7 @@ def fno_chart_json(app, sym):
 
 
 
-POT_DEFAULTS = {"POT_ON": "1", "POT_CAPITAL": "15000", "POT_TARGET": "1000", "POT_ASK_SECS": "120", "POT_KEEP_MIN": "15", "POT_JUDGE_TRADES": "10"}
+POT_DEFAULTS = {"POT_ON": "1", "POT_CAPITAL": "15000", "POT_TARGET": "1000", "POT_ASK_SECS": "120", "POT_KEEP_MIN": "15", "POT_JUDGE_TRADES": "10", "POT_ONE_DESK": "1"}
 
 
 def pot_num(cfg, k):
@@ -5472,6 +5511,130 @@ def pot_num(cfg, k):
 
 def pot_of(eng):
     return getattr(getattr(eng, "app", None), "pot", None)
+
+
+# ---- desk settings: every number of the one desk can be changed from the portal (saved in desk_settings.json, applied at once)
+DESK_PATH = os.path.join(HOME, "desk_settings.json")
+# key: (label, kind, min, max, help)
+DESK_FIELDS = [
+    ("POT_CAPITAL", "Money for trading (Rs)", "num", 1000, 10000000, "The only money used, shared by everything. Never more."),
+    ("FNO_MAX_TRADES", "Trades per day", "num", 1, 20, "After this many trades no new trade opens that day."),
+    ("FNO_MAX_POS", "Open at once", "num", 1, 10, "How many trades may be open together."),
+    ("FNO_MIN_SCORE", "Smallest quality score (out of 100)", "num", 40, 95, "Only setups scoring at least this are taken. Higher = fewer, safer trades."),
+    ("FNO_MAX_STOP_PCT", "Biggest stop distance (%)", "num", 0.2, 3, "A setup whose stop is further than this from entry is skipped."),
+    ("FNO_MIN_STOP_PCT", "Smallest stop distance (%)", "num", 0.05, 1, "Stops tighter than this are just noise and are skipped."),
+    ("FNO_RISK_PCT", "Risk per trade (% of money)", "num", 0.1, 5, "If a trade hits its first stop you lose about this much."),
+    ("FNO_MAX_DAILY_LOSS_PCT", "Daily loss limit (% of money)", "num", 0.5, 10, "When the day's loss reaches this, no new trade opens."),
+    ("FNO_RR", "First target (R)", "num", 1, 6, "1 R = the distance from entry to the stop. Used for the size/charges check."),
+    ("FNO_TRAIL_ON", "Profit ladder (1 = on, 0 = off)", "num", 0, 1, "On: no fixed target - the stop climbs behind the price. Off: the trade exits at the first target."),
+    ("FNO_TRAIL_START", "Ladder starts at (R)", "num", 1, 6, "At this profit the stop first jumps up to protect it (2 = the 1:2 level)."),
+    ("FNO_TRAIL_STEP", "Ladder step (R)", "num", 0.5, 3, "Every extra step of profit moves the stop up again (1 = 1:3, 1:4, ...)."),
+    ("FNO_TRAIL_BUFFER", "Stop sits this far below the level (R)", "num", 0, 0.5, "So normal wiggle does not stop you out exactly at the level."),
+    ("FNO_CUTOFF", "No new trades after (HH:MM)", "time", 0, 0, "Open trades are still managed until the 15:15 square-off."),
+    ("POT_TARGET", "Daily net profit to bank (Rs)", "num", 100, 100000, "At this net profit (all charges paid) you are asked whether to close everything."),
+    ("POT_ONE_DESK", "One desk only (1 = on, 0 = let other strategies trade too)", "num", 0, 1, "On: swing, Fibonacci and option strategies stay quiet; only this desk trades."),
+    ("FNO_BREADTH_BULL", "Market bullish when % advancing is at least", "num", 50, 80, "Decided at 09:20 from the F&O stocks. Buys only on a bullish day."),
+    ("FNO_BREADTH_BEAR", "Market bearish when % advancing is at most", "num", 20, 50, "Sells only on a bearish day. In between = no trade."),
+    ("FNO_LIVE_AFTER", "Closed paper trades before you may ask for live", "num", 5, 200, "Live trading stays locked until you approve it yourself."),
+]
+DESK_KEYS = {f[0]: f for f in DESK_FIELDS}
+
+
+def desk_load(cfg):
+    """Applies the saved desk settings on top of settings.env (called at start)."""
+    try:
+        d = json.load(open(DESK_PATH))
+    except Exception:  # noqa
+        return {}
+    ok, _ = desk_check(d)
+    for k, v in ok.items():
+        cfg[k] = v
+    return ok
+
+
+def desk_check(body):
+    """-> (clean {key: str}, [problems]). Unknown keys and out-of-range values are refused, never guessed."""
+    ok, bad = {}, []
+    for k, v in (body or {}).items():
+        f = DESK_KEYS.get(k)
+        if not f:
+            bad.append(f"{k}: not a desk setting")
+            continue
+        _, label, kind, lo, hi, _h = f
+        v = str(v).strip()
+        if kind == "time":
+            try:
+                h, m = v.split(":")
+                if not (0 <= int(h) <= 23 and 0 <= int(m) <= 59):
+                    raise ValueError
+                ok[k] = f"{int(h):02d}:{int(m):02d}"
+            except ValueError:
+                bad.append(f"{label}: use HH:MM, for example 11:30")
+            continue
+        try:
+            x = float(v)
+        except ValueError:
+            bad.append(f"{label}: '{v}' is not a number")
+            continue
+        if not (lo <= x <= hi) or x != x:
+            bad.append(f"{label}: must be between {lo:g} and {hi:g}")
+            continue
+        ok[k] = f"{x:g}"
+    if "FNO_MAX_STOP_PCT" in ok and "FNO_MIN_STOP_PCT" in ok and float(ok["FNO_MIN_STOP_PCT"]) >= float(ok["FNO_MAX_STOP_PCT"]):
+        bad.append("Smallest stop distance must be below the biggest stop distance")
+    return ok, bad
+
+
+def desk_view(app):
+    c = app.cfg
+    fn = getattr(app, "fno", None)
+    closed = list((fn.acct.get("closed") if fn is not None else None) or []) + list(app.lv.acct.get("closed") or [])
+    n = len(closed)
+    net = round(sum(float(t.get("net") or 0) for t in closed), 2)
+    wins = sum(1 for t in closed if float(t.get("net") or 0) > 0)
+    need = int(fno_num(c, "FNO_LIVE_AFTER"))
+    return {"fields": [{"key": k, "label": lb, "kind": kd, "min": lo, "max": hi, "help": h, "value": str(c.get(k) or (POT_DEFAULTS.get(k) if k in POT_DEFAULTS else FNO_DEFAULTS.get(k)))}
+                       for k, lb, kd, lo, hi, h in DESK_FIELDS],
+            "paper": {"trades": n, "wins": wins, "net": net, "win_rate": round(wins * 100.0 / n, 1) if n else None, "needed": need,
+                      "ready": n >= need and net > 0,
+                      "note": ("Enough paper trades with a positive total - you may now ask to switch to live. It stays locked until YOU approve it." if n >= need and net > 0
+                               else f"{n} of {need} closed paper trades so far" + (" - the total is not positive yet" if n >= need else "") + ". Live trading stays locked until you approve it yourself.")}}
+
+
+def desk_apply(app, body):
+    ok, bad = desk_check(body)
+    if bad:
+        return {"ok": False, "msg": "; ".join(bad)}
+    if not ok:
+        return {"ok": False, "msg": "nothing to change"}
+    try:
+        cur = json.load(open(DESK_PATH))
+    except Exception:  # noqa
+        cur = {}
+    cur.update(ok)
+    tmp = DESK_PATH + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(cur, fh, indent=1)
+    os.replace(tmp, DESK_PATH)
+    for k, v in ok.items():
+        app.cfg[k] = v
+    if "POT_CAPITAL" in ok:
+        for k in ("PAPER_CAPITAL", "LV_CAPITAL", "FS_CAPITAL", "FNO_CAPITAL"):
+            app.cfg[k] = str(int(float(ok["POT_CAPITAL"])))
+    fn = getattr(app, "fno", None)
+    if fn is not None:
+        for k, v in ok.items():
+            fn.cfg[k] = v
+        if "POT_CAPITAL" in ok:
+            fn.cfg["FNO_CAPITAL"] = fn.cfg["LV_CAPITAL"] = str(int(float(ok["POT_CAPITAL"])))
+        for lk, fk in (("LV_MAX_TRADES", "FNO_MAX_TRADES"), ("LV_RR", "FNO_RR"), ("LV_RISK_PCT", "FNO_RISK_PCT"), ("LV_MAX_RISK_PCT", "FNO_MAX_STOP_PCT"),
+                       ("LV_CUTOFF", "FNO_CUTOFF"), ("LV_MAX_POS", "FNO_MAX_POS")):
+            if fk in ok:
+                fn.cfg[lk] = ok[fk]
+    if "POT_CAPITAL" in ok:
+        app.pot.migrate()
+    app.journal.add("DESK_SETTINGS", "desk settings changed: " + ", ".join(f"{k}={v}" for k, v in ok.items()), source="user")
+    return {"ok": True, "msg": "saved and applied now: " + ", ".join(f"{DESK_KEYS[k][1]} = {v}" for k, v in ok.items())}
 
 
 class DayPot:
@@ -5658,6 +5821,8 @@ class DayPot:
         """Reason a strategy may NOT open a new trade right now, or None."""
         if not self.on():
             return None
+        if who != "fnodesk" and str(self.cfg.get("POT_ONE_DESK") or POT_DEFAULTS["POT_ONE_DESK"]).strip().lower() not in ("0", "off", "no", "false"):
+            return "one-desk mode: only the merged F&O + 5-minute desk opens trades (turn it off in the desk settings to let the other strategies trade too)"
         if sym:
             h = self.held_by(sym)
             if h and h != who:
@@ -5833,6 +5998,7 @@ class DayPot:
 class App:
     def __init__(self, cfg):
         import requests
+        desk_load(cfg)
         if str(cfg.get("POT_ON") or "1").strip().lower() not in ("0", "off", "no", "false"):
             for k in ("PAPER_CAPITAL", "LV_CAPITAL", "FS_CAPITAL", "FNO_CAPITAL"):
                 cfg[k] = str(int(pot_num(cfg, "POT_CAPITAL")))
