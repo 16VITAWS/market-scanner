@@ -475,6 +475,7 @@ def _sector_desk(tmp_path, monkeypatch, side=1):
     d, book = desk(tmp_path, monkeypatch, syms=syms)
     monkeypatch.setattr(V, "SECTOR_OF", {**{x: "Up" for x in "ABCD"}, **{x: "Down" for x in "EFGH"}, **{x: "Flat" for x in "IJKL"}})
     d.universe = list(syms); d.selected = []
+    d.cfg["FNO_SECTOR_MIN"] = "4"
     t, src = NOW.timestamp(), V.LIVE_SRC[0]
     moves = {**{x: 2.0 for x in "ABCD"}, **{x: -2.0 for x in "EFGH"}, **{x: 0.1 for x in "IJKL"}}
     for x, m in moves.items():
@@ -505,7 +506,8 @@ def test_sector_scan_loser_sector_and_missing_oi_is_marked_not_invented(tmp_path
     d.sector_pick(565, NOW)                                              # no futures data at all
     assert d.sector_info["sector"] == "Down" and d.pick_dir and set(d.pick_dir) == {"E", "F", "G"} and set(d.pick_dir.values()) == {-1}   # H not below yesterday's low
     assert "OI NOT CONFIRMED" in d.auto_why["E"] and "H" not in d.selected
-    d2, _ = _sector_desk(tmp_path, monkeypatch, -1)
+    (tmp_path / "b").mkdir()
+    d2, _ = _sector_desk(tmp_path / "b", monkeypatch, -1)
     d2.cfg["FNO_OI_REQUIRED"] = "1"; d2.sector_pick(565, NOW)
     assert d2.selected == [] and d2.sector_info["status"] == "NO PICK"
 
@@ -524,3 +526,49 @@ def test_chosen_stock_side_follows_its_sector_and_indexes_are_refused_for_option
     ce, pe = {"type": "CE", "ask": 20.0}, {"type": "PE", "ask": 20.0}
     assert ct.desk_block(ce, 100, "A") is None and "only a CE" in ct.desk_block(pe, 100, "A")
     assert "not chosen" in ct.desk_block(ce, 100, "Z") and "indexes are not traded" in ct.desk_block(ce, 100, "NIFTY")
+
+
+def test_sector_scan_skips_stocks_one_trade_cannot_afford_and_tries_the_next_sector(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, -1)
+    for x in "EFGH":                                              # the losing sector costs more than one trade may spend (Rs 4,800)
+        book.q[x]["p"], book.q[x]["pc"] = 21800.0 * 0.98, 21800.0
+        d.pd[x] = {"h": 22000.0, "l": 21900.0}
+    for x in "IJKL":                                              # next weakest sector: small, cheap stocks, all below yesterday's low
+        book.q[x].update(p=99.5, pc=100.0); d.pd[x] = {"h": 101.0, "l": 100.0}
+    d.sector_pick(565, NOW)
+    assert d.sector_info["status"] == "PICKED" and d.sector_info["sector"] == "Flat" and set(d.pick_dir) == set("IJKL")
+    assert any("Down" == k["sector"] for k in d.sector_info["skipped"])
+
+
+def test_sector_needs_most_of_its_stocks_to_agree(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, 1)
+    for x, m in zip("ABCD", (4.0, -0.5, -0.5, -0.5)):             # one stock drags the whole average up, the rest fall
+        book.q[x].update(p=100 + m)
+    rows = {r["sector"]: r for r in d.sector_rank()}
+    assert rows["Up"]["agree"] == 75 and rows["Up"]["avg"] > 0.3
+    d.cfg["FNO_SECTOR_AGREE"] = "80"; d.sector_pick(565, NOW)
+    assert d.sector_info["status"] == "NO PICK"
+
+
+def test_market_side_changes_after_two_checks_in_a_row_and_the_scan_runs_again(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, -1)             # 09:20 said bearish
+    d.sector_pick(565, NOW); assert d.pick_dir and set(d.pick_dir.values()) == {-1}
+    for x in "ABCDIJKL":                                          # the market turns: most stocks now above yesterday's close
+        book.q[x].update(p=101.0)
+    d._blog_at = 0; d.recheck_side(600); assert d.breadth["side"] == -1 and d.flip_cnt == 1      # one check is not enough
+    d._blog_at = 0; d.recheck_side(605)
+    assert d.breadth["side"] == 1 and d.breadth["flipped"] and d.pick_day is None and d.pick_dir == {} and len(d.blog) == 2
+    d._blog_at = 0; d.flip_n = 2; d.recheck_side(610); assert d.breadth["side"] == 1            # at most FNO_FLIP_MAX changes
+
+
+def test_scan_repeats_at_10_if_nothing_traded_and_yesterdays_high_low_is_read_from_the_saved_file(tmp_path, monkeypatch):
+    d, book = _sector_desk(tmp_path, monkeypatch, 1)
+    d.sector_pick(565, NOW); assert d.pick_dir and d.rescans == 0
+    d.sector_pick(600, NOW); assert d.rescans == 0                 # auto_at is fresh: no repeat yet
+    d.auto_at = time.time() - 1600; d.sector_pick(600, NOW); assert d.rescans == 1
+    for x in 'ABCDEFGHIJKL':
+        book.q[x].update(h=105.0, l=95.0)
+    d.save_daily_hl(931); assert d.hl_saved == d.day and (tmp_path / "daily_hl.json").exists()
+    d2, _ = _sector_desk(tmp_path, monkeypatch, 1)
+    d2.day = "2026-12-15"; fday, hl = d2.load_daily_hl()
+    assert fday == d.day and hl["A"]["h"] == 105.0
