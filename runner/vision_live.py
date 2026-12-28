@@ -1420,6 +1420,7 @@ class ChainTrader:
             self.s = {"open": None, "trades": [], "signals": {}}
         self.events = []
         self.last_dec = {}
+        self.rej = {}                                                  # signal id -> why the real paper trader did not take it
 
     def c(self, k):
         return self.cfg.get(k) or CHAIN_DEFAULTS[k]
@@ -1469,6 +1470,7 @@ class ChainTrader:
         if not why_not:
             why_not = self.desk_block(k, qty, (dec or {}).get("underlying"))
         if why_not:
+            self.rej[sig_id] = why_not
             if first:
                 self.log(f"{k['tsym']} NOT executed: {why_not}", "SIGNAL_REJECTED", symbol=sym, signal_id=sig_id)
             return
@@ -1487,6 +1489,9 @@ class ChainTrader:
         stop, target = round(fill * (1 - sl_pct), 2), round(fill * (1 + sl_pct * rr), 2)
         tid = f"O-{now().strftime('%Y%m%d-%H%M%S')}-{len(self.s['trades']) + 1:03d}"
         self.s["signals"][sig_id] = now().isoformat(timespec="seconds")
+        sh = self.s.get("shadow")
+        if sh:                                                          # the real paper trade took it: it is not also a test trade
+            sh["open"] = [x for x in sh["open"] if x["id"] != sig_id]; sh["trades"] = [x for x in sh["trades"] if x["id"] != sig_id]
         self.s["open"] = {"id": sig_id, "trade_id": tid, "sym": sym, "tsym": k["tsym"],
                           "type": k["type"], "underlying": dec["underlying"], "qty": qty, "entry": fill, "stop": stop,
                           "target": target, "high": fill, "risk": round(fill - stop, 2), "score": dec["score"], "reasons": dec["reasons"],
@@ -1596,6 +1601,92 @@ class ChainTrader:
         q = self.book.get(o["sym"])
         self.exit(q.get("bid") or q.get("p") or o["entry"], why, "MANUAL_EXIT"); return 1
 
+    SHADOW_MAX_DAY = 12
+    SCORE_MIN_TRADES = 30
+
+    def shadow_step(self, decisions):
+        """TEST BOOK (paper, nothing real). Every BUY signal on a scanned stock that the real paper trader did NOT take (not the top score, a position was open,
+        the lot is too dear for the Rs 15,000 pot, daily limit...) is still followed with the same stop / ladder rules for ONE lot, so the strategy can be judged
+        on many more trades than the pot allows. Costs and slippage are included. It never touches the pot and never places an order."""
+        sh = self.s.setdefault("shadow", {"open": [], "trades": []})
+        force = dt.time(*map(int, self.c("OPT_FORCE_EXIT").split(":")))
+        for o in list(sh["open"]):
+            q = self.book.get(o["sym"])
+            bid, p = q.get("bid"), q.get("p")
+            if not bid or not p:
+                continue
+            o["high"] = max(o["high"], p); risk = o["risk"]
+            if risk > 0:
+                if o["high"] >= o["entry"] + risk and o["stop"] < o["entry"]:
+                    o["stop"] = o["entry"]
+                if fno_num(self.cfg, "FNO_TRAIL_ON") >= 0.5:
+                    mr = (o["high"] - o["entry"]) / risk
+                    st_, sp_, bf_ = fno_num(self.cfg, "FNO_TRAIL_START"), max(0.1, fno_num(self.cfg, "FNO_TRAIL_STEP")), fno_num(self.cfg, "FNO_TRAIL_BUFFER")
+                    if mr >= st_:
+                        lvl = st_ + math.floor((mr - st_) / sp_ + 1e-9) * sp_
+                        o["stop"] = max(o["stop"], round(o["entry"] + (lvl - bf_) * risk, 2))
+            why = "stop hit" if bid <= o["stop"] else "end of day" if now().time() >= force else None
+            if why:
+                self._shadow_close(sh, o, bid, why)
+        d0 = now().date().isoformat()
+        n_today = sum(1 for x in sh["open"] + sh["trades"] if x["entry_time"][:10] == d0)
+        t = now().time()
+        if not (dt.time(*map(int, self.c("OPT_NO_ENTRY_BEFORE").split(":"))) <= t <= dt.time(*map(int, self.c("OPT_NO_ENTRY_AFTER").split(":")))):
+            return
+        for u, d in sorted((decisions or {}).items(), key=lambda kv: -(kv[1].get("score") or 0)):
+            if not str(d.get("decision", "")).startswith("BUY_") or d.get("paused") or not d.get("contract") or n_today >= self.SHADOW_MAX_DAY:
+                continue
+            k = d["contract"]
+            sig_id = f"{d0}|{k['tsym']}|{d['decision']}"
+            if sig_id in self.s["signals"] or any(x["id"] == sig_id for x in sh["open"] + sh["trades"]):
+                continue
+            sym = chain_sym(u, d["expiry"], k["strike"], k["type"])
+            q = self.book.get(sym); lot = int(k.get("lot") or 0)
+            if not lot or not q.get("ask") or not q.get("recv") or time.time() - q["recv"] > float(self.c("OPT_STALE_S")):
+                continue
+            real_open = self.s.get("open")
+            why = self.rej.get(sig_id) or ("a position was already open" if real_open else "a higher-scoring signal was taken first")
+            fill, _ = fill_model(self.cfg, q, "BUY", q.get("p") or q["ask"])
+            sl = float(self.c("OPT_SL_PCT")) / 100
+            sh["open"].append({"id": sig_id, "sym": sym, "tsym": k["tsym"], "underlying": u, "type": k["type"], "qty": lot * int(self.c("OPT_LOTS")), "entry": fill,
+                               "stop": round(fill * (1 - sl), 2), "risk": round(fill * sl, 2), "high": fill, "score": d.get("score"), "not_taken_because": why,
+                               "entry_time": now().isoformat(timespec="seconds")})
+            n_today += 1
+        self.save()
+
+    def _shadow_close(self, sh, o, px, why):
+        sh["open"] = [x for x in sh["open"] if x["id"] != o["id"]]
+        fill = round(px * (1 - float(cfgv(self.cfg, "PAPER_SLIPPAGE_BPS")) / 1e4), 2)
+        tc = trade_costs(getattr(self, "rules", DEFAULT_CHARGES), getattr(self, "broker", "SHOONYA"), "OPT", o["entry"], fill, o["qty"])
+        charges = tc["charges"] if tc["charges"] is not None else sum(v for v in tc["components"].values() if v)
+        sh["trades"].append({**o, "exit": fill, "exit_time": now().isoformat(timespec="seconds"), "why": why, "gross": round(tc["gross"], 2),
+                             "charges": round(charges, 2), "pnl": round(tc["gross"] - charges, 2), "cost": round(o["entry"] * o["qty"], 2)})
+        sh["trades"] = sh["trades"][-300:]
+
+    def scorecard(self):
+        """Is the strategy working? Real paper trades + test-book trades, after charges. Says TOO EARLY until there are enough closed trades."""
+        real, shd = list(self.s["trades"]), list((self.s.get("shadow") or {}).get("trades") or [])
+        def agg(tr):
+            w = [t["pnl"] for t in tr if t["pnl"] > 0]; l = [-t["pnl"] for t in tr if t["pnl"] < 0]
+            return {"n": len(tr), "wins": len(w), "net": round(sum(t["pnl"] for t in tr), 2), "win_rate": round(100 * len(w) / len(tr)) if tr else None,
+                    "pf": round(sum(w) / sum(l), 2) if l else None, "avg": round(sum(t["pnl"] for t in tr) / len(tr), 2) if tr else None}
+        allt = real + shd
+        a = agg(allt); days = {}
+        for t in allt:
+            days.setdefault(t["entry_time"][:10], []).append(t["pnl"])
+        need = self.SCORE_MIN_TRADES
+        if a["n"] < need:
+            verdict, note = "TOO EARLY", f"{a['n']} of {need} closed trades needed before anything can be said"
+        elif a["net"] > 0 and a["pf"] is not None and a["pf"] >= 1.3:
+            verdict, note = "WORKING ON PAPER", "profit factor 1.3 or more after charges. Still not a promise for real money"
+        elif a["net"] <= 0 or (a["pf"] is not None and a["pf"] < 1.0):
+            verdict, note = "NOT WORKING", "losing after charges - do not go live, change the rules first"
+        else:
+            verdict, note = "UNCLEAR", "small edge, keep testing"
+        return {"verdict": verdict, "note": note, "need": need, "all": a, "real": agg(real), "test_book": agg(shd),
+                "days": [{"day": k, "trades": len(v), "net": round(sum(v), 2)} for k, v in sorted(days.items())][-10:],
+                "caveat": "Test-book trades use one lot each and ignore the Rs 15,000 pot limit, so they show whether the SIGNALS work, not what the pot would have earned."}
+
     def record(self):
         tr = self.s["trades"]
         wins = sum(t["pnl"] for t in tr if t["pnl"] > 0); losses = -sum(t["pnl"] for t in tr if t["pnl"] < 0)
@@ -1609,6 +1700,7 @@ class ChainTrader:
             o = {**o, "ltp": q.get("p"), "bid": q.get("bid"), "pnl": round(((q.get("bid") or o["entry"]) - o["entry"]) * o["qty"], 2),
                  "age_ms": round((time.time() - q["recv"]) * 1000) if q.get("recv") else None}
         return {"mode": "PAPER", "open": o, "trades": self.s["trades"][-20:], "record": self.record(), "events": self.events[-20:],
+                "scorecard": self.scorecard(), "shadow_open": (self.s.get("shadow") or {}).get("open", []), "shadow_trades": ((self.s.get("shadow") or {}).get("trades") or [])[-20:],
                 "live_note": "Single-leg LIVE option orders are not enabled. This engine is paper-only by design."}
 
 
@@ -5788,6 +5880,10 @@ class FnoDesk(OpeningLowVol):
         v = OpeningLowVol.view(self)
         v["sector"] = self.sector_info
         v["breadth_log"] = self.blog[-30:]
+        try:
+            v["scorecard"] = self.app.chain_tr.scorecard() if self.app and getattr(self.app, "chain_tr", None) else None
+        except Exception:  # noqa
+            v["scorecard"] = None
         v.update(auto={"on": self.auto_on(), "pinned": self.pinned_day == now().date().isoformat(), "stopped": self.stopped_day == now().date().isoformat(), "note": self.auto_note,
                        "why": self.auto_why, "at": self.auto_at, "merged": fno_merged(self.app)},
                  strategy="One desk: F&O stocks, opening low-volume 5-minute breakout (auto-chosen stocks)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
@@ -6569,6 +6665,10 @@ class App:
             except Exception as e:  # noqa
                 self.decisions[u] = {"underlying": u, "decision": "NO_TRADE", "reasons": [f"engine error: {e}"], "paused": True}
         o = self.chain_tr.s.get("open")
+        try:
+            self.chain_tr.shadow_step(self.decisions)
+        except Exception as e:  # noqa
+            self.chain_tr.log(f"test book error: {e}")
         if o:
             return self.chain_tr.on_decision(self.decisions.get(o["underlying"]))
         buys = [d for d in self.decisions.values() if str(d.get("decision", "")).startswith("BUY_")]
