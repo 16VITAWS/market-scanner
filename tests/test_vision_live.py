@@ -1115,3 +1115,25 @@ def test_option_profit_ladder_moves_the_premium_stop_up_and_pays_on_reversal(VL,
     at(2.5)                                                                          # reversal: sold at the 2.9R lock, not at the first stop
     t = tr.s["trades"][-1]
     assert tr.s["open"] is None and t["exit_type"] == "TRAILING_STOP" and t["pnl"] > 0
+
+
+def test_test_book_follows_signals_the_real_trader_did_not_take_and_the_scorecard_says_too_early(VL, tmp_path, monkeypatch):
+    ch = _chain_fixture(VL); book = VL.Book(); ts = time.time()
+    _quote_chain(VL, book, ch, ts, bull=True)
+    tr = VL.ChainTrader({}, book, lambda a, b: None, path=str(tmp_path / "c.json"))
+    monkeypatch.setattr(VL, "now", lambda: dt.datetime(2026, 10, 1, 10, 30, tzinfo=VL.IST))
+    d = VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts)
+    assert d["decision"].startswith("BUY_")
+    tr.rej[f"2026-10-01|{d['contract']['tsym']}|{d['decision']}"] = "one lot costs more than the pot allows"
+    tr.shadow_step({d["underlying"]: d})
+    sh = tr.s["shadow"]; assert len(sh["open"]) == 1 and sh["open"][0]["not_taken_because"].startswith("one lot costs")
+    tr.shadow_step({d["underlying"]: d}); assert len(tr.s["shadow"]["open"]) == 1          # same signal is never counted twice
+    o = sh["open"][0]; book.q[o["sym"]].update(p=o["entry"] * 1.5, bid=o["entry"] * 1.5, recv=time.time())
+    tr.shadow_step({}); assert tr.s["shadow"]["open"][0]["stop"] > o["entry"]               # ladder moves the stop up
+    book.q[o["sym"]].update(p=o["entry"] * 1.1, bid=o["entry"] * 1.1, recv=time.time())
+    tr.shadow_step({})
+    t = tr.s["shadow"]["trades"][-1]
+    assert not tr.s["shadow"]["open"] and t["pnl"] != 0 and t["charges"] > 0
+    sc = tr.scorecard()
+    assert sc["verdict"] == "TOO EARLY" and sc["all"]["n"] == 1 and sc["test_book"]["n"] == 1 and sc["real"]["n"] == 0
+    assert tr.state()["scorecard"]["need"] == 30
