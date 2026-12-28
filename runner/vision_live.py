@@ -4898,7 +4898,8 @@ FNO_DEFAULTS = {"FNO_CAPITAL": "15000", "FNO_MAX_TRADES": "3", "FNO_MAX_POS": "3
                 "FNO_MIN_SCORE": "65", "FNO_MAX_PICKS": "12", "FNO_LEVERAGE": "1", "FNO_CUTOFF": "11:30", "FNO_MAX_DAILY_LOSS_PCT": "3", "FNO_MAX_COST_PCT": "25",
                 "FNO_TRADE_PCT": "32", "FNO_TRAIL_ON": "1", "FNO_TRAIL_START": "2", "FNO_TRAIL_STEP": "1", "FNO_TRAIL_BUFFER": "0.1", "FNO_LIVE_AFTER": "10",
                 "FNO_BREADTH": "1", "FNO_BREADTH_BULL": "55", "FNO_BREADTH_BEAR": "45", "FNO_BREADTH_COVER": "60", "FNO_USE_PDHL": "1",
-                "FNO_SECTOR": "1", "FNO_OI_TOP": "5", "FNO_OI_REQUIRED": "0", "FNO_SECTOR_MIN": "4"}
+                "FNO_SECTOR": "1", "FNO_OI_TOP": "5", "FNO_OI_REQUIRED": "0", "FNO_SECTOR_MIN": "5",
+                "FNO_SECTOR_AGREE": "60", "FNO_FLIP": "1", "FNO_FLIP_CHECKS": "2", "FNO_FLIP_MAX": "2", "FNO_RESCAN": "1"}
 
 
 def fno_num(cfg, k):
@@ -5003,6 +5004,7 @@ class FnoDesk(OpeningLowVol):
         self.breadth, self.pd, self.pd_at, self.side_src, self.sub_all_day, self.breadth_sub = {"status": "WAITING", "side": None}, {}, {}, "NIFTY", None, ""
         self.pinned_day, self.stopped_day, self.auto_at, self.auto_note, self.auto_why = None, None, 0.0, "", {}
         self.pick_dir, self.sector_info, self.stock_futs, self.pick_day = {}, {"status": "WAITING", "note": "the sector scan starts at 09:20"}, {}, None
+        self.blog, self.flip_n, self.flip_cnt, self.rescans, self._blog_at, self._scan_at, self.hl_saved = [], 0, 0, 0, 0.0, 0.0, None
         super().__init__(c, book, charges, broker, app)
         try:
             d = json.load(open(self.sel_path))
@@ -5077,8 +5079,13 @@ class FnoDesk(OpeningLowVol):
             return None
         return (oi - poi) / poi * 100.0
 
+    def budget_per_trade(self):
+        """The most one trade may spend: what the entry sizing really allows (so a stock whose single share costs more is never picked)."""
+        st, lev = fno_num(self.cfg, "FNO_CAPITAL"), max(1.0, fno_num(self.cfg, "FNO_LEVERAGE"))
+        return st * lev * fno_num(self.cfg, "FNO_TRADE_PCT") / 100.0
+
     def sector_rank(self):
-        """Average live change (vs yesterday's close) of the F&O stocks of each sector. A sector needs enough live prices; nothing is guessed."""
+        """Average live change (vs yesterday's close) of the F&O stocks of each sector, and how many of its stocks agree. Needs enough live prices; nothing is guessed."""
         fresh, by = time.time() - 120, {}
         for sym in self.universe:
             sec = SECTOR_OF.get(sym)
@@ -5087,16 +5094,49 @@ class FnoDesk(OpeningLowVol):
                 continue
             by.setdefault(sec, []).append((sym, (q["p"] / q["pc"] - 1) * 100))
         need = int(fno_num(self.cfg, "FNO_SECTOR_MIN"))
-        rows = [{"sector": k, "avg": round(sum(c for _, c in v) / len(v), 2), "n": len(v), "members": [m for m, _ in v]} for k, v in by.items() if len(v) >= need]
+        rows = []
+        for k, v in by.items():
+            if len(v) < need:
+                continue
+            avg = sum(c for _, c in v) / len(v)
+            agree = max(sum(1 for _, c in v if c > 0), sum(1 for _, c in v if c < 0)) / len(v) * 100
+            rows.append({"sector": k, "avg": round(avg, 2), "n": len(v), "agree": round(agree), "members": [m for m, _ in v]})
         rows.sort(key=lambda r: -r["avg"])
         return rows
 
+    def _sector_cands(self, sec, side):
+        """Stocks of one sector that are above yesterday's high (gainers) / below yesterday's low (losers) AND that one trade can actually afford."""
+        cands, rejected, bud = [], [], self.budget_per_trade()
+        for sym in sec["members"]:
+            q, pdv = self.book.get(sym), self.pd.get(sym) or {}
+            lvl = pdv.get("h") if side == 1 else pdv.get("l")
+            chg = round((q["p"] / q["pc"] - 1) * 100, 2)
+            if not lvl:
+                rejected.append({"sym": sym, "why": "yesterday's high/low not available yet"})
+            elif q["p"] > bud:
+                rejected.append({"sym": sym, "why": f"one share costs Rs {q['p']:,.0f}, more than the Rs {bud:,.0f} one trade may use"})
+            elif (side == 1 and q["p"] > lvl) or (side == -1 and q["p"] < lvl):
+                cands.append({"sym": sym, "chg": chg, "level": lvl, "price": q["p"], "oi": self.oi_pct(sym)})
+            else:
+                rejected.append({"sym": sym, "why": f"{'not above yesterday high' if side == 1 else 'not below yesterday low'} {lvl:g} (price {q['p']:g})"})
+        return cands, rejected
+
     def sector_pick(self, mins, t):
-        """09:20: pick the top gaining or top losing SECTOR; keep only its stocks trading above yesterday's high (gainer sector) or below yesterday's low (loser sector).
-        09:25: of those, keep the few with the biggest % rise in futures open interest. Locked for the day. Stocks only - no index."""
+        """09:20: the top gaining (or top losing) SECTOR on the market side; only its stocks above yesterday's high (below yesterday's low), that one trade can afford.
+        09:25: of those, the few with the biggest % rise in futures open interest. If a sector has no usable stock the next one is tried.
+        Locked until the side changes (see recheck_side) or, if nothing traded by 10:00, the scan is repeated. Stocks only - no index."""
         today = t.date().isoformat()
-        if self.pick_day == today and self.selected:
-            return
+        cutoff = lv_hm(self.cfg, "LV_CUTOFF")
+        if self.pick_day == today:
+            if self.pick_dir:
+                again = (str(self.cfg.get("FNO_RESCAN") or FNO_DEFAULTS["FNO_RESCAN"]).strip().lower() not in ("0", "off", "no", "false") and self.rescans < 3
+                         and self.acct.get("trades_today", 0) == 0 and not self.acct["open"] and 600 <= mins < cutoff - 30 and time.time() - self.auto_at > 1500)
+                if not again:
+                    return
+                self.rescans += 1
+            elif time.time() - self._scan_at < 120:
+                return
+        self._scan_at = time.time()
         rows = self.sector_rank()
         if len(rows) < 3:
             self.sector_info = {"status": "DATA UNAVAILABLE", "note": "not enough live prices to rank the sectors yet", "at": t.strftime("%H:%M:%S")}
@@ -5104,50 +5144,53 @@ class FnoDesk(OpeningLowVol):
             return
         top, bot = rows[0], rows[-1]
         bside = self.breadth.get("side") if self.breadth.get("locked") else None
-        if bside == 1:
-            sec, side, why = top, 1, "market side bullish (breadth) - top GAINER sector"
-        elif bside == -1:
-            sec, side, why = bot, -1, "market side bearish (breadth) - top LOSER sector"
+        if bside in (1, -1):
+            side, why = bside, ("market side bullish (breadth) - top GAINER sector" if bside == 1 else "market side bearish (breadth) - top LOSER sector")
         elif abs(top["avg"]) >= abs(bot["avg"]):
-            sec, side, why = top, 1, "market side not decided - the strongest mover is the top gainer sector"
+            side, why = 1, "market side not decided - the strongest mover is the top gainer sector"
         else:
-            sec, side, why = bot, -1, "market side not decided - the strongest mover is the top loser sector"
-        info = {"status": "SECTOR", "sector": sec["sector"], "side": side, "avg": sec["avg"], "why": why, "at": t.strftime("%H:%M:%S"),
-                "ranking": [{"sector": r["sector"], "avg": r["avg"], "n": r["n"]} for r in rows], "candidates": [], "rejected": []}
+            side, why = -1, "market side not decided - the strongest mover is the top loser sector"
+        if self.breadth.get("flipped"):
+            why += f" (side changed at {self.breadth.get('flipped_at')})"
+        need_agree = fno_num(self.cfg, "FNO_SECTOR_AGREE")
+        order = [r for r in rows if (r["avg"] > 0 if side == 1 else r["avg"] < 0) and r["agree"] >= need_agree]
+        order.sort(key=lambda r: -r["avg"] if side == 1 else r["avg"])
+        info = {"status": "SECTOR", "side": side, "why": why, "at": t.strftime("%H:%M:%S"), "scan": self.rescans + 1,
+                "ranking": [{"sector": r["sector"], "avg": r["avg"], "n": r["n"], "agree": r["agree"]} for r in rows], "candidates": [], "rejected": [], "skipped": []}
         self.sector_info = info
-        if self.app and getattr(self.app, "feed", None):
-            self.backfill_prev(sec["members"])
-        cands = []
-        for sym in sec["members"]:
-            q, pdv = self.book.get(sym), self.pd.get(sym) or {}
-            lvl = pdv.get("h") if side == 1 else pdv.get("l")
-            chg = round((q["p"] / q["pc"] - 1) * 100, 2)
-            if not lvl:
-                info["rejected"].append({"sym": sym, "why": "yesterday's high/low not available yet"})
-            elif (side == 1 and q["p"] > lvl) or (side == -1 and q["p"] < lvl):
-                cands.append({"sym": sym, "chg": chg, "level": lvl, "price": q["p"], "oi": None})
+        if not order:
+            info.update(status="NO PICK", note=f"no sector has at least {need_agree:g}% of its stocks moving {'up' if side == 1 else 'down'} - no trade from this scan")
+            self.auto_note = info["note"]; self.pick_day = today; return
+        need_oi = str(self.cfg.get("FNO_OI_REQUIRED") or "0").strip().lower() not in ("0", "off", "no", "false")
+        top_n = int(fno_num(self.cfg, "FNO_OI_TOP"))
+        chosen = None
+        for sec in order[:4]:
+            if self.app and getattr(self.app, "feed", None):
+                self.backfill_prev(sec["members"])
+            cands, rej = self._sector_cands(sec, side)
+            if mins < 565:
+                ok = cands
             else:
-                info["rejected"].append({"sym": sym, "why": f"{'not above yesterday high' if side == 1 else 'not below yesterday low'} {lvl:g} (price {q['p']:g})"})
-        for c in cands:
-            c["oi"] = self.oi_pct(c["sym"])
-        info["candidates"] = cands
+                have = sorted([c for c in cands if c["oi"] is not None and c["oi"] > 0], key=lambda c: -c["oi"])
+                rest = [] if need_oi else sorted([c for c in cands if c["oi"] is None], key=lambda c: -abs(c["chg"]))
+                ok = (have + rest)[:top_n]
+            if ok:
+                chosen = (sec, cands, rej, ok)
+                break
+            info["skipped"].append({"sector": sec["sector"], "avg": sec["avg"], "why": "no stock passes yesterday's high/low, affordability and open interest" if mins >= 565 else "no stock passes yesterday's high/low and affordability"})
+        if not chosen:
+            info.update(status="NO PICK", sector=order[0]["sector"], avg=order[0]["avg"], note=f"{len(order[:4])} sector(s) tried - no affordable stock above yesterday's high / below yesterday's low with rising open interest - no trade from this scan")
+            self.auto_note = info["note"]; self.pick_day = today; self.selected = [x for x in self.acct["open"]]; self.pick_dir = {}; self.save_sel()
+            return
+        sec, cands, rej, picks = chosen
+        info.update(sector=sec["sector"], avg=sec["avg"], candidates=cands, rejected=rej)
         if mins < 565:
             info["status"] = "SHORTLIST"
-            info["note"] = f"{sec['sector']}: {len(cands)} stock(s) pass yesterday's {'high' if side == 1 else 'low'}; the open-interest check runs at 09:25"
+            info["note"] = f"{sec['sector']}: {len(cands)} affordable stock(s) pass yesterday's {'high' if side == 1 else 'low'}; the open-interest check runs at 09:25"
             self.auto_note = info["note"]
             return
-        need_oi = str(self.cfg.get("FNO_OI_REQUIRED") or "0").strip().lower() not in ("0", "off", "no", "false")
-        have = [c for c in cands if c["oi"] is not None and c["oi"] > 0]
-        have.sort(key=lambda c: -c["oi"])
-        rest = [] if need_oi else sorted([c for c in cands if c["oi"] is None], key=lambda c: -abs(c["chg"]))
-        top_n = int(fno_num(self.cfg, "FNO_OI_TOP"))
-        picks = (have + rest)[:top_n]
         for c in picks:
             c["confirmed"] = c["oi"] is not None
-        if not picks:
-            info.update(status="NO PICK", note=f"{sec['sector']}: no stock passed yesterday's {'high' if side == 1 else 'low'} with rising open interest - no trade from this scan")
-            self.auto_note = info["note"]; self.pick_day = today; self.selected = []; self.save_sel()
-            return
         info.update(status="PICKED", picks=[c["sym"] for c in picks], note=f"{sec['sector']} ({'gainers' if side == 1 else 'losers'}): {len(picks)} stock(s) kept at {t.strftime('%H:%M')} by open-interest change")
         self.pick_dir = {c["sym"]: side for c in picks}
         self.selected = [c["sym"] for c in picks] + [x for x in self.acct["open"] if x not in self.pick_dir]
@@ -5161,6 +5204,65 @@ class FnoDesk(OpeningLowVol):
         self.save_sel()
         if self.app and getattr(self.app, "feed", None):
             threading.Thread(target=self.subscribe, daemon=True).start()
+
+    def recheck_side(self, mins):
+        """The 09:20 side is not frozen for the day any more. Every 5 minutes the advances/declines count is repeated (and written to fnoblog_<day>.json for the review).
+        If the OPPOSITE side shows on FNO_FLIP_CHECKS checks in a row, the side changes and the sector scan starts again. Open trades are left alone."""
+        b = self.breadth
+        if not b.get("locked") or mins < 575 or time.time() - self._blog_at < 300:
+            return
+        self._blog_at = time.time()
+        up, dn, flat, n = self.count_breadth()
+        tot = len(self.universe)
+        if not tot or n / tot * 100 < fno_num(self.cfg, "FNO_BREADTH_COVER"):
+            return
+        pct = up / n * 100
+        nm = self.market_dir()[1]
+        self.blog.append({"t": now().strftime("%H:%M"), "pct_up": round(pct, 1), "up": up, "down": dn, "nifty": None if nm is None else round(nm, 2)})
+        try:
+            json.dump(self.blog, open(os.path.join(HOME, f"fnoblog_{self.day}.json"), "w"))
+        except OSError:
+            pass
+        if str(self.cfg.get("FNO_FLIP") or FNO_DEFAULTS["FNO_FLIP"]).strip().lower() in ("0", "off", "no", "false") or mins >= lv_hm(self.cfg, "LV_CUTOFF"):
+            return
+        new = 1 if pct >= fno_num(self.cfg, "FNO_BREADTH_BULL") else -1 if pct <= fno_num(self.cfg, "FNO_BREADTH_BEAR") else 0
+        self.flip_cnt = self.flip_cnt + 1 if (new != 0 and new != b.get("side")) else 0
+        if self.flip_cnt >= int(fno_num(self.cfg, "FNO_FLIP_CHECKS")) and self.flip_n < int(fno_num(self.cfg, "FNO_FLIP_MAX")):
+            old, at = b.get("side"), now().strftime("%H:%M")
+            self.flip_n, self.flip_cnt = self.flip_n + 1, 0
+            b.update(side=new, flipped=True, flipped_at=at, pct_up=round(pct, 1), up=up, down=dn, flat=flat, counted=n,
+                     note=f"side changed {at}: {pct:.0f}% of F&O stocks advancing on {int(fno_num(self.cfg, 'FNO_FLIP_CHECKS'))} checks in a row (09:20 said {'bullish' if old == 1 else 'bearish' if old == -1 else 'undecided'})")
+            self.pick_day, self.pick_dir, self._scan_at = None, {}, 0.0
+            self.selected = [x for x in self.acct["open"]]
+            self.sector_info = {"status": "SIDE CHANGED", "note": b["note"], "at": at}
+            self.auto_note = b["note"]
+            self.save_sel()
+
+    def save_daily_hl(self, mins):
+        """After the close the day's real high/low/close of every F&O stock is kept on the laptop: tomorrow's 'yesterday high/low' then needs no internet call."""
+        today = self.day
+        if mins < 931 or self.hl_saved == today or now().weekday() >= 5:
+            return
+        hl, fresh = {}, time.time() - 3 * 3600
+        for sym in self.universe:
+            q = self.book.get(sym)
+            if q.get("h") and q.get("l") and q.get("p") and q.get("recv") and q["recv"] >= fresh and q.get("src") in LIVE_SRC:
+                hl[sym] = {"h": q["h"], "l": q["l"], "c": q["p"]}
+        if len(hl) >= 0.5 * max(1, len(self.universe)):
+            try:
+                json.dump({"day": today, "hl": hl}, open(os.path.join(HOME, "daily_hl.json"), "w"))
+                self.hl_saved = today
+            except OSError:
+                pass
+
+    def load_daily_hl(self):
+        try:
+            d = json.load(open(os.path.join(HOME, "daily_hl.json")))
+            if d.get("day") and d["day"] < self.day and (dt.date.fromisoformat(self.day) - dt.date.fromisoformat(d["day"])).days <= 5:
+                return d["day"], d.get("hl") or {}
+        except Exception:  # noqa
+            pass
+        return None, {}
 
     def save_sel(self):
         try:
@@ -5262,7 +5364,10 @@ class FnoDesk(OpeningLowVol):
             fs = getattr(app, "stock_futs_master", None) or {}
             more_f = {}
             for u in self.universe:
-                live = sorted((f for f in fs.get(u, []) if f["expiry"] >= now().date()), key=lambda f: f["expiry"])[:1]
+                live = sorted((f for f in fs.get(u, []) if f["expiry"] >= now().date()), key=lambda f: f["expiry"])[:2]
+                if len(live) > 1 and (live[0]["expiry"] - now().date()).days <= 2:       # expiry week: positions roll over, so the near month's OI change means nothing - use the next month
+                    live = live[1:]
+                live = live[:1]
                 if live:
                     key = fut_sym(u, live[0]["expiry"].isoformat())
                     self.stock_futs[u] = key
@@ -5278,12 +5383,21 @@ class FnoDesk(OpeningLowVol):
     def backfill_prev(self, syms):
         """Yesterday's real high/low/close from Shoonya's 1-minute history of the last trading day (walks back over weekends/holidays). Rate-limited."""
         app = self.app
+        fday, fhl = self.load_daily_hl()
+        if fhl and (not app or not getattr(app, "feed", None) or not hasattr(app.feed, "tpseries") or not app.sh_auth or not app.sh_auth.session):
+            for s in syms:
+                if s not in self.pd and fhl.get(s):
+                    self.pd[s] = {"h": fhl[s]["h"], "l": fhl[s]["l"], "c": fhl[s]["c"], "for_day": fday, "bars": 0, "src": "saved at yesterday's close"}
         if not app or not getattr(app, "feed", None) or not hasattr(app.feed, "tpseries") or not app.sh_auth or not app.sh_auth.session:
             return 0
         n = 0
         d0 = dt.date.fromisoformat(self.day)
         for s in syms:
             if s in self.pd or time.time() - self.pd_at.get(s, 0) < 900:
+                continue
+            if fhl.get(s):                                               # kept from yesterday's close: no internet call needed
+                self.pd[s] = {"h": fhl[s]["h"], "l": fhl[s]["l"], "c": fhl[s]["c"], "for_day": fday, "bars": 0, "src": "saved at yesterday's close"}
+                n += 1
                 continue
             ins = instrument_of(app, s)
             if not ins:
@@ -5609,6 +5723,8 @@ class FnoDesk(OpeningLowVol):
         mdir, mchg = self.market_dir()
         try:
             self.update_breadth(mins)
+            self.recheck_side(mins)
+            self.save_daily_hl(mins)
         except Exception as e:  # noqa
             self.errors.append(f"breadth: {scrub(e, self.cfg)}"[:200])
         if self.breadth.get("locked"):
@@ -5671,6 +5787,7 @@ class FnoDesk(OpeningLowVol):
                          "ref": S.get("ref"), "bias": sm.get("bias"), "smart_text": sm.get("text"), "suspicious": sm.get("suspicious"), "rejected": S.get("rejected"), "lot": self.lots.get(s)})
         v = OpeningLowVol.view(self)
         v["sector"] = self.sector_info
+        v["breadth_log"] = self.blog[-30:]
         v.update(auto={"on": self.auto_on(), "pinned": self.pinned_day == now().date().isoformat(), "stopped": self.stopped_day == now().date().isoformat(), "note": self.auto_note,
                        "why": self.auto_why, "at": self.auto_at, "merged": fno_merged(self.app)},
                  strategy="One desk: F&O stocks, opening low-volume 5-minute breakout (auto-chosen stocks)", rows=rows, symbols=[], running=self.running(), selected=self.selected, universe=self.universe,
@@ -5769,6 +5886,8 @@ DESK_FIELDS = [
     ("POT_TARGET", "Daily net profit to bank (Rs)", "num", 100, 100000, "At this net profit (all charges paid) you are asked whether to close everything."),
     ("POT_ONE_DESK", "One desk only (1 = on, 0 = let other strategies trade too)", "num", 0, 1, "On: swing, Fibonacci and option strategies stay quiet; only this desk trades."),
     ("FNO_SECTOR", "Pick stocks by sector (1 = on, 0 = off)", "num", 0, 1, "09:20: the strongest sector (top gainers or top losers) is chosen; inside it only stocks above yesterday's high (gainers) or below yesterday's low (losers) are kept."),
+    ("FNO_FLIP", "Change the market side when the market turns (1 = on, 0 = off)", "num", 0, 1, "Every 5 minutes the advances/declines count is repeated. If the opposite side shows on 2 checks in a row, the side changes and the sector scan is repeated (at most twice a day)."),
+    ("FNO_RESCAN", "Choose again if nothing traded by 10:00 (1 = on, 0 = off)", "num", 0, 1, "If no trade was taken and nothing is open, the sector scan is repeated (up to 3 times) so a late move is not missed."),
     ("FNO_OI_TOP", "Stocks kept after the 09:25 open-interest check", "num", 1, 10, "At 09:25 the stocks with the biggest % rise in open interest are kept (institutional activity = a big move is likely)."),
     ("FNO_OI_REQUIRED", "Skip stocks without open-interest data (1 = yes)", "num", 0, 1, "Off: a stock with no OI data can still be picked but is marked OI NOT CONFIRMED."),
     ("POT_OPTIONS", "Stock options (CE/PE of the chosen stocks) in the desk (1 = on, 0 = off)", "num", 0, 1, "On: the desk can also buy a CE (gainer sector) or a PE (loser sector) of a chosen stock, under the same pot, trade limit and ladder. Indexes are never traded."),
