@@ -33,7 +33,7 @@ Status: written against the official SDKs. NOT YET TESTED against a live account
 Nothing here is investment advice.
 """
 import glob
-import os, sys, json, time, math, threading, datetime as dt, traceback, hmac, base64, struct, hashlib, collections, statistics
+import os, re, sys, json, time, math, threading, datetime as dt, traceback, hmac, base64, struct, hashlib, collections, statistics
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -1279,7 +1279,7 @@ def _pct_rank(vals):
     return (lambda v: None if v is None or not xs else 100.0 * sum(1 for x in xs if x <= v) / len(xs))
 
 
-def rank_side(book, ch, side, cfg, now_ts=None, stale_s=30):
+def rank_side(book, ch, side, cfg, now_ts=None, stale_s=30, fit=None):
     """Score every CE (or PE) in the window 0-100 with configurable weights. Hard filters: live two-sided quote, fresh, spread."""
     now_ts = now_ts or time.time()
     w = {k: float(cfg.get(f"OPT_W_{k}") or CHAIN_DEFAULTS[f"OPT_W_{k}"]) for k in ("LIQ", "SPREAD", "MONEY", "MOM", "OI")}
@@ -1308,6 +1308,8 @@ def rank_side(book, ch, side, cfg, now_ts=None, stale_s=30):
             d["spread_pct"] = round((d["ask"] - d["bid"]) / mid * 100, 2) if mid else None
             if d["spread_pct"] is None or d["spread_pct"] / 100 > max_sp:
                 why = f"spread {d['spread_pct']}% wider than {max_sp * 100:g}%"
+        if not why and fit:
+            why = fit(d)                                          # money rules: a contract the pot cannot take is not "the best" - the next one is tried
         d["rejected"] = why
         c.append(d)
     ok = [d for d in c if not d["rejected"]]
@@ -1344,7 +1346,7 @@ def market_bias(q, regime):
     return {"bias": bias, "points": pts, "confidence": round(min(abs(pts), 4) / 4 * 100), "why": why}
 
 
-def decide(book, ch, cfg, regime, market="OPEN", now_ts=None):
+def decide(book, ch, cfg, regime, market="OPEN", now_ts=None, fit=None):
     """Stage 2 + final decision. Returns BUY_CE / BUY_PE / WATCH_CE / WATCH_PE / NO_TRADE with every reason. Never forced."""
     now_ts = now_ts or time.time()
     stale = float(cfg.get("OPT_STALE_S") or CHAIN_DEFAULTS["OPT_STALE_S"])
@@ -1352,7 +1354,7 @@ def decide(book, ch, cfg, regime, market="OPEN", now_ts=None):
     u = ch["underlying"]
     q = book.get(u)
     out = {"underlying": u, "spot": q.get("p"), "expiry": ch["expiry"], "dte": ch["dte"], "atm": ch["atm"], "min_score": min_score}
-    ce, pe = rank_side(book, ch, "CE", cfg, now_ts, stale), rank_side(book, ch, "PE", cfg, now_ts, stale)
+    ce, pe = rank_side(book, ch, "CE", cfg, now_ts, stale, fit), rank_side(book, ch, "PE", cfg, now_ts, stale, fit)
     out["ce"], out["pe"] = ce, pe
     out["best_ce"] = next((d for d in ce if not d["rejected"]), None)
     out["best_pe"] = next((d for d in pe if not d["rejected"]), None)
@@ -1506,6 +1508,23 @@ class ChainTrader:
         J("POSITION_OPENED", f"PAPER BUY_OPEN {qty} {k['tsym']} @ {fill:.2f} - score {dec['score']}, SL {stop}, target {target}", price=fill, stop=stop, target=target)
         self.notify("16VITAWS paper option BUY", f"{dec['decision']} {k['tsym']} @ {fill:.2f}, SL {stop}, T {target} (paper)")
 
+    def fit_fn(self):
+        """The one-desk money rules as a filter for contract ranking (None when the one-desk pot is not in use)."""
+        pot = getattr(self, "pot", None)
+        if pot is None or not pot.on() or not pot.one_desk() or not pot.opt_on():
+            return None
+        cap, sl, lots = pot.capital(), float(self.c("OPT_SL_PCT")) / 100, int(self.c("OPT_LOTS"))
+        mc, ml = cap * float(self.c("OPT_MONEY_PCT")) / 100, cap * float(self.c("OPT_MAX_LOSS_PCT")) / 100
+
+        def fit(d):
+            cost = d["ask"] * int(d.get("lot") or 0) * lots
+            if cost > mc:
+                return f"one lot costs Rs {cost:,.0f}, more than the Rs {mc:,.0f} one option trade may use"
+            if cost * sl > ml:
+                return f"the {self.c('OPT_SL_PCT')}% stop would lose Rs {cost * sl:,.0f}, more than the Rs {ml:,.0f} allowed on one option trade"
+            return None
+        return fit
+
     def desk_block(self, k, qty, und=None):
         """One-desk rules for options: the market side (advances vs declines, locked at 09:20) decides CE or PE; one lot must fit the money and loss limits."""
         pot = getattr(self, "pot", None)
@@ -1610,9 +1629,13 @@ class ChainTrader:
         on many more trades than the pot allows. Costs and slippage are included. It never touches the pot and never places an order."""
         sh = self.s.setdefault("shadow", {"open": [], "trades": []})
         force = dt.time(*map(int, self.c("OPT_FORCE_EXIT").split(":")))
+        today_s = now().date().isoformat()
         for o in list(sh["open"]):
             q = self.book.get(o["sym"])
             bid, p = q.get("bid"), q.get("p")
+            if o["entry_time"][:10] != today_s:                       # left over from an earlier day: closed at the last price we have, never carried
+                self._shadow_close(sh, o, bid or p or o["entry"], "closed at the last price (earlier day)")
+                continue
             if not bid or not p:
                 continue
             o["high"] = max(o["high"], p); risk = o["risk"]
@@ -1640,6 +1663,8 @@ class ChainTrader:
             sig_id = f"{d0}|{k['tsym']}|{d['decision']}"
             if sig_id in self.s["signals"] or any(x["id"] == sig_id for x in sh["open"] + sh["trades"]):
                 continue
+            if any(x["underlying"] == u and x["type"] == k["type"] and x["entry_time"][:10] == d0 for x in sh["open"] + sh["trades"]):
+                continue                                                # one test trade per stock and side per day: neighbouring strikes are the same bet
             sym = chain_sym(u, d["expiry"], k["strike"], k["type"])
             q = self.book.get(sym); lot = int(k.get("lot") or 0)
             if not lot or not q.get("ask") or not q.get("recv") or time.time() - q["recv"] > float(self.c("OPT_STALE_S")):
@@ -3570,7 +3595,7 @@ class QuietServer(ThreadingHTTPServer):
 
 PORTAL_ORIGIN = "https://16vitaws.github.io"
 PORTAL_POSTS = ("/kill", "/resume", "/pause", "/unpause", "/paper/close_all", "/paper/reset", "/fno/select", "/fno/start", "/fno/stop", "/fno/auto", "/pot/close", "/pot/keep", "/desk/settings", "/orders/cancel_all", "/live/revoke")
-PORTAL_PATHS = ("/api/state", "/api/pot", "/api/desk", "/api/ping", "/api/fib_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
+PORTAL_PATHS = ("/api/state", "/api/pot", "/api/desk", "/api/ping", "/api/fib_backtest", "/api/desk_backtest", "/api/fno_chart", "/stream", "/api/candles", "/api/report") + PORTAL_POSTS
 LOCAL_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -3648,6 +3673,12 @@ def make_handler(app):
                 except Exception as e:  # noqa
                     out = {"ok": False, "reason": "backtest failed: " + scrub(e, app.cfg)}
                 b = json.dumps(out, default=str).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
+            elif self.path.split("?")[0] == "/api/desk_backtest":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                if (qs.get("run") or [""])[0] == "1":
+                    app.dbt.start(int((qs.get("days") or ["15"])[0]))
+                b = json.dumps(app.dbt.view(), default=str).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self._cors(); self.end_headers(); self.wfile.write(b)
             elif self.path.split("?")[0] == "/api/fno_chart":
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -3845,7 +3876,7 @@ NIFTY50 = ("ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJFIN
            "ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,HINDUNILVR,ICICIBANK,INDIGO,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,"
            "NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUMER,TATAMOTORS,TATASTEEL,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO")
 LV_DEFAULTS = {"LV_RR": "2", "LV_VOL_MULT": "1.0", "LV_MAX_RISK_PCT": "1.5", "LV_CUTOFF": "11:00", "LV_CAPITAL": "15000", "LV_RISK_PCT": "1.0",
-               "LV_MAX_TRADES": "5", "LV_MAX_POS": "3", "LV_MKT_PCT": "0.15", "LV_SQUAREOFF": "15:15", "LV_SLIP_BPS": "5", "LV_MAX_CHASE_R": "0.25"}
+               "LV_VOL_BASE": "avg3", "LV_MAX_TRADES": "5", "LV_MAX_POS": "3", "LV_MKT_PCT": "0.15", "LV_SQUAREOFF": "15:15", "LV_SLIP_BPS": "5", "LV_MAX_CHASE_R": "0.25"}
 
 
 def lv_primary(cfg):
@@ -4002,6 +4033,7 @@ class OpeningLowVol:
         sch = (q["p"] / q["pc"] - 1) * 100 if q.get("p") and q.get("pc") else None
         after = [c for c in cs if c["t"] >= day_open + 900 and c["t"] < cutoff]
         mult = lv_num(self.cfg, "LV_VOL_MULT")
+        base_v = ref["v"] if str(self.cfg.get("LV_VOL_BASE") or LV_DEFAULTS["LV_VOL_BASE"]).strip().lower() == "ref" else mean_v     # avg3 = average of the 3 opening candles, ref = the quiet reference candle
         rej = []
         found = None
         for c in after:
@@ -4023,8 +4055,8 @@ class OpeningLowVol:
             if (side == "CALL" and c["c"] <= c["o"]) or (side == "PUT" and c["c"] >= c["o"]):
                 rej.append(f"{hm}: breakout candle colour does not agree with the direction - rejected")
                 continue
-            if c["vmiss"] or c["v"] < mult * mean_v:
-                rej.append(f"{hm}: weak volume confirmation ({c['v']:,} vs needed {mult * mean_v:,.0f}) - rejected")
+            if c["vmiss"] or c["v"] < mult * base_v:
+                rej.append(f"{hm}: weak volume confirmation ({c['v']:,} vs needed {mult * base_v:,.0f}) - rejected")
                 continue
             if sch is not None and mchg is not None and ((side == "CALL" and sch <= mchg) or (side == "PUT" and sch >= mchg)):
                 rej.append(f"{hm}: stock is not stronger/weaker than NIFTY ({sch:+.2f}% vs {mchg:+.2f}%) - rejected")
@@ -4036,7 +4068,7 @@ class OpeningLowVol:
             if now_ts >= cutoff:
                 S.update(state="NO SETUP", reason=f"no valid breakout before the {self.cfg.get('LV_CUTOFF') or LV_DEFAULTS['LV_CUTOFF']} cutoff" + (f" ({len(rej)} candidate(s) rejected)" if rej else ""))
             else:
-                S.update(state="WATCHING", reason=f"reference candle {dt.datetime.fromtimestamp(ref['t'], IST).strftime('%H:%M')} (volume {ref['v']:,}); waiting for a closed candle beyond {ref['h']:.2f} / {ref['l']:.2f} with volume >= {mult * mean_v:,.0f}")
+                S.update(state="WATCHING", reason=f"reference candle {dt.datetime.fromtimestamp(ref['t'], IST).strftime('%H:%M')} (volume {ref['v']:,}); waiting for a closed candle beyond {ref['h']:.2f} / {ref['l']:.2f} with volume >= {mult * base_v:,.0f}")
             return S
         side, c = found
         stop = ref["l"] if side == "CALL" else ref["h"]
@@ -4972,6 +5004,226 @@ def fib_backtest_json(app, sym, tf):
             "note": "past results on real candles; costs and slippage included; not a promise about the future", **r}
 
 
+# ------------------------------------------------------------------ desk backtest on REAL Shoonya 1-minute history (no invented candles)
+BT_UNIVERSE = ("SBIN,ICICIBANK,AXISBANK,HDFCBANK,KOTAKBANK,INFY,TCS,HCLTECH,WIPRO,TECHM,RELIANCE,ITC,LT,NTPC,POWERGRID,ONGC,COALINDIA,TATASTEEL,JSWSTEEL,HINDALCO,"
+               "TATAMOTORS,M&M,SUNPHARMA,CIPLA,DRREDDY,BAJFINANCE,BHARTIARTL,ASIANPAINT,TITAN,ADANIPORTS").split(",")
+BT_VARIANTS = [
+    ("Today's desk rules", "volume vs the average of the 3 opening candles, yesterday high/low, NIFTY side", {"base": "avg3", "mult": 1.0, "mkt": True, "pdhl": True}),
+    ("Volume vs the quiet reference candle", "breakout candle volume at least the reference candle's", {"base": "ref", "mult": 1.0, "mkt": True, "pdhl": True}),
+    ("Reference x1.5", "breakout candle volume at least 1.5 x the reference candle's", {"base": "ref", "mult": 1.5, "mkt": True, "pdhl": True}),
+    ("No volume rule", "volume not checked", {"base": "ref", "mult": 0.0, "mkt": True, "pdhl": True}),
+    ("Reference rule, no yesterday high/low rule", "drops the 'all 3 opening candles beyond yesterday's high/low' rule", {"base": "ref", "mult": 1.0, "mkt": True, "pdhl": False}),
+    ("Reference rule, no NIFTY side, no yesterday rule", "only the 5-minute breakout with volume", {"base": "ref", "mult": 1.0, "mkt": False, "pdhl": False}),
+]
+
+
+def lv_bt_sim(data, nifty, days, par, cfg, costfn):
+    """Replays the desk's 5-minute low-volume breakout on real history. data[sym][day] and nifty[day] are 1-minute bars [ts,o,h,l,c,v].
+    Entry = open of the minute after the breakout candle closes (+slippage); stop = far side of the reference candle (must be 0.15%-0.8% away);
+    profit ladder as the desk; square-off 15:15; costs included; at most FNO_MAX_TRADES per day (earliest first). Conservative: stop is checked before the high in each minute."""
+    cap, lev = fno_num(cfg, "FNO_CAPITAL"), max(1.0, fno_num(cfg, "FNO_LEVERAGE"))
+    bud, risk_cash = cap * lev * fno_num(cfg, "FNO_TRADE_PCT") / 100, cap * fno_num(cfg, "FNO_RISK_PCT") / 100
+    mn, mx = fno_num(cfg, "FNO_MIN_STOP_PCT") / 100, fno_num(cfg, "FNO_MAX_STOP_PCT") / 100
+    ch, cm = map(int, (cfg.get("FNO_CUTOFF") or FNO_DEFAULTS["FNO_CUTOFF"]).split(":"))
+    th, slip = lv_num(cfg, "LV_MKT_PCT"), lv_num(cfg, "LV_SLIP_BPS") / 1e4
+    st_, sp_, bf_ = fno_num(cfg, "FNO_TRAIL_START"), max(0.1, fno_num(cfg, "FNO_TRAIL_STEP")), fno_num(cfg, "FNO_TRAIL_BUFFER")
+    out = []
+    for di in range(1, len(days)):
+        day, prev = days[di], days[di - 1]
+        d0 = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(0, 0), IST).timestamp()
+        op, cut, sq = d0 + 9 * 3600 + 15 * 60, d0 + ch * 3600 + cm * 60, d0 + 15 * 3600 + 15 * 60
+        nb, npv = nifty.get(day) or [], nifty.get(prev) or []
+        if not nb or not npv:
+            continue
+        n_prev_c = npv[-1][4]
+        n5 = {c["t"]: c["c"] for c in lv_agg5(nb)}
+        today = []
+        for sym, per in data.items():
+            bars, pbars = per.get(day) or [], per.get(prev) or []
+            if not bars or not pbars:
+                continue
+            prev_c, pdh, pdl = pbars[-1][4], max(b[2] for b in pbars), min(b[3] for b in pbars)
+            cs = lv_agg5(bars)
+            obs = [c for c in cs if op <= c["t"] < op + 900]
+            if len(obs) < 3 or any(c["vmiss"] for c in obs) or min(c["v"] for c in obs) <= 0:
+                continue
+            ref = min(obs, key=lambda c: (c["v"], c["t"]))
+            base_v = ref["v"] if par["base"] == "ref" else sum(c["v"] for c in obs) / 3.0
+            can_call = (not par["pdhl"]) or all(c["c"] > pdh for c in obs)
+            can_put = (not par["pdhl"]) or all(c["c"] < pdl for c in obs)
+            for c in [c for c in cs if op + 900 <= c["t"] < cut]:
+                up, dn = c["c"] > ref["h"], c["c"] < ref["l"]
+                if not (up or dn):
+                    continue
+                side = "CALL" if up else "PUT"
+                if (side == "CALL" and not can_call) or (side == "PUT" and not can_put):
+                    continue
+                nc = n5.get(c["t"])
+                mchg = (nc / n_prev_c - 1) * 100 if nc else None
+                if par["mkt"]:
+                    mdir = None if mchg is None else (1 if mchg >= th else -1 if mchg <= -th else 0)
+                    if mdir in (None, 0) or (side == "CALL") != (mdir == 1):
+                        continue
+                    sch = (c["c"] / prev_c - 1) * 100
+                    if (side == "CALL" and sch <= mchg) or (side == "PUT" and sch >= mchg):
+                        continue
+                if (side == "CALL" and c["c"] <= c["o"]) or (side == "PUT" and c["c"] >= c["o"]) or c["vmiss"] or c["v"] < par["mult"] * base_v:
+                    continue
+                eb = next((b for b in bars if b[0] >= c["t"] + 300), None)
+                if not eb or eb[0] >= cut:
+                    break
+                long_ = side == "CALL"
+                entry = eb[1] * (1 + slip if long_ else 1 - slip)
+                stop = ref["l"] if long_ else ref["h"]
+                dist = abs(entry - stop) / entry
+                if not (mn <= dist <= mx) or (long_ and stop >= entry) or ((not long_) and stop <= entry):
+                    break
+                R = abs(entry - stop)
+                qty = int(min(risk_cash / R, bud / entry))
+                if qty < 1:
+                    break
+                hi, cur, exit_px, why = entry, stop, None, "square-off"
+                for b in bars:
+                    if b[0] < eb[0]:
+                        continue
+                    if b[0] >= sq:
+                        exit_px = b[1]; break
+                    if (long_ and b[3] <= cur) or ((not long_) and b[2] >= cur):
+                        exit_px = min(cur, b[1]) if long_ else max(cur, b[1]); why = "stop"; break
+                    hi = max(hi, b[2]) if long_ else min(hi, b[3])
+                    mr = ((hi - entry) if long_ else (entry - hi)) / R
+                    if mr >= st_:
+                        lvl = st_ + math.floor((mr - st_) / sp_ + 1e-9) * sp_
+                        ns = entry + (lvl - bf_) * R * (1 if long_ else -1)
+                        cur = max(cur, ns) if long_ else min(cur, ns)
+                if exit_px is None:
+                    exit_px = bars[-1][4]
+                exit_px = exit_px * (1 - slip if long_ else 1 + slip)
+                gross = (exit_px - entry) * qty * (1 if long_ else -1)
+                fees = costfn("BUY" if long_ else "SELL", entry, qty) + costfn("SELL" if long_ else "BUY", exit_px, qty)
+                today.append({"sym": sym, "day": day, "side": side, "t": eb[0], "entry": round(entry, 2), "exit": round(exit_px, 2), "qty": qty, "why": why,
+                              "gross": round(gross, 2), "fees": round(fees, 2), "net": round(gross - fees, 2), "r": round(gross / (R * qty), 2)})
+                break
+        out.extend(sorted(today, key=lambda x: x["t"])[:int(fno_num(cfg, "FNO_MAX_TRADES"))])
+    return out
+
+
+def lv_bt_stats(trades, days):
+    def agg(tr):
+        w = [t["net"] for t in tr if t["net"] > 0]; l = [-t["net"] for t in tr if t["net"] < 0]
+        return {"n": len(tr), "wins": len(w), "win_rate": round(100 * len(w) / len(tr)) if tr else None, "net": round(sum(t["net"] for t in tr), 2),
+                "pf": round(sum(w) / sum(l), 2) if l else None, "avg": round(sum(t["net"] for t in tr) / len(tr), 2) if tr else None,
+                "avg_r": round(sum(t["r"] for t in tr) / len(tr), 2) if tr else None}
+    mid = days[len(days) // 2] if days else ""
+    a = agg(trades); h1 = agg([t for t in trades if t["day"] < mid]); h2 = agg([t for t in trades if t["day"] >= mid])
+    if a["n"] < 30:
+        v, note = "TOO FEW TRADES", f"{a['n']} trades - at least 30 are needed to say anything"
+    elif a["net"] > 0 and (a["pf"] or 0) >= 1.3 and h1["net"] > 0 and h2["net"] > 0:
+        v, note = "EDGE ON THIS HISTORY", "profit after costs in both halves of the period. Past results, not a promise"
+    elif a["net"] <= 0:
+        v, note = "NO EDGE", "lost money after costs on this history"
+    else:
+        v, note = "UNCLEAR", "small or inconsistent profit between the two halves"
+    return {**a, "first_half": h1, "second_half": h2, "verdict": v, "note": note}
+
+
+class DeskBacktest:
+    """Downloads real 1-minute history (Shoonya TPSeries, rate-limited, cached on disk) for ~30 liquid F&O stocks + NIFTY and replays the desk's rules and
+    a few variants on it, so a rule is judged on past market days instead of guessed. Runs in the background after the close, or on /api/desk_backtest?run=1."""
+
+    def __init__(self, app):
+        self.app, self.thread = app, None
+        self.path, self.cache = os.path.join(HOME, "desk_backtest.json"), os.path.join(HOME, "bt_cache")
+        self.status = {"state": "IDLE"}
+        try:
+            self.result = json.load(open(self.path))
+        except Exception:  # noqa
+            self.result = None
+
+    def maybe_auto(self):
+        r = self.result
+        if self.thread and self.thread.is_alive():
+            return
+        if r and r.get("made_day", "") >= (now().date() - dt.timedelta(days=3)).isoformat():
+            return
+        if getattr(self, "_auto_day", None) == now().date():
+            return
+        self._auto_day = now().date()
+        self.start()
+
+    def start(self, days=15):
+        if self.thread and self.thread.is_alive():
+            return False
+        a = self.app
+        if not a or not getattr(a, "feed", None) or not hasattr(a.feed, "tpseries") or not a.sh_auth or not a.sh_auth.session:
+            self.status = {"state": "NEEDS LOGIN", "note": "log in to Shoonya first - history comes from your Shoonya session"}
+            return False
+        self.status = {"state": "RUNNING", "done": 0, "total": 0, "errors": 0, "started": now().isoformat(timespec="seconds")}
+        self.thread = threading.Thread(target=self.run, args=(days,), daemon=True)
+        self.thread.start()
+        return True
+
+    def trading_days(self, n):
+        d, out = now().date(), []
+        if now().time() < dt.time(15, 40):
+            d -= dt.timedelta(days=1)
+        while len(out) < n + 1:
+            if d.weekday() < 5:
+                out.append(d.isoformat())
+            d -= dt.timedelta(days=1)
+        return sorted(out)
+
+    def fetch(self, sym, day):
+        os.makedirs(self.cache, exist_ok=True)
+        f = os.path.join(self.cache, f"{re.sub(r'[^A-Za-z0-9]', '_', sym)}_{day}.json")
+        try:
+            return json.load(open(f))
+        except Exception:  # noqa
+            pass
+        ins = instrument_of(self.app, sym)
+        if not ins:
+            return None
+        d = dt.date.fromisoformat(day)
+        bars = self.app.feed.tpseries(ins[0], ins[1], dt.datetime.combine(d, dt.time(9, 15), IST).timestamp(), dt.datetime.combine(d, dt.time(15, 30), IST).timestamp())
+        time.sleep(1.1)
+        if day < now().date().isoformat() or now().time() >= dt.time(15, 40):
+            json.dump(bars, open(f, "w"))
+        return bars
+
+    def run(self, days):
+        try:
+            ds = self.trading_days(days)
+            syms = ["NIFTY"] + [s for s in BT_UNIVERSE if instrument_of(self.app, s)]
+            self.status.update(total=len(syms) * len(ds))
+            data, nifty = {}, {}
+            for s in syms:
+                for d in ds:
+                    try:
+                        b = self.fetch(s, d)
+                    except Exception as e:  # noqa
+                        b = None; self.status["errors"] += 1; self.status["last_error"] = scrub(e, self.app.cfg)[:160]
+                    self.status["done"] += 1
+                    if not b:
+                        continue
+                    (nifty.__setitem__(d, b) if s == "NIFTY" else data.setdefault(s, {}).__setitem__(d, b))
+            have = [d for d in ds if nifty.get(d)]
+            cfg = dict(self.app.cfg)
+            res = []
+            for name, desc, par in BT_VARIANTS:
+                tr = lv_bt_sim(data, nifty, have, par, cfg, self.app.fno.cost)
+                res.append({"name": name, "desc": desc, **lv_bt_stats(tr, have[1:]), "sample": tr[-12:]})
+            self.result = {"made_day": now().date().isoformat(), "made_at": now().isoformat(timespec="seconds"), "days": have[1:], "stocks": len(data), "variants": res,
+                           "note": "Replay on real 1-minute history, costs and slippage included, earliest 3 trades a day. Past results only; the day's real order flow, spreads and gaps can differ."}
+            json.dump(self.result, open(self.path, "w"), indent=1, default=str)
+            self.status = {"state": "DONE", "errors": self.status["errors"]}
+        except Exception as e:  # noqa
+            self.status = {"state": "FAILED", "note": scrub(e, self.app.cfg)[:200]}
+
+    def view(self):
+        return {"status": self.status, "result": self.result}
+
+
+
 # ------------------------------------------------------------------ F&O desk (PAPER only): you choose the F&O stocks, press Start, it trades the 5-minute low-volume breakout
 # with a small account (default Rs 15,000), at most 3 trades a day, a tight stop and a 1:3 target. Every decision is explained and drawn on the chart.
 # It reuses OpeningLowVol's candle/volume/market-direction rules, then adds: ranking of simultaneous setups (only the best are taken), a quality score,
@@ -5881,6 +6133,27 @@ class FnoDesk(OpeningLowVol):
         v["sector"] = self.sector_info
         v["breadth_log"] = self.blog[-30:]
         try:
+            scan = []
+            for u, d in (getattr(self.app, "decisions", None) or {}).items():
+                rows = {}
+                for sd in ("ce", "pe"):
+                    lst = d.get(sd) or []
+                    why = collections.Counter((re.sub(r"[0-9][0-9,.]*", "#", x["rejected"]) if x.get("rejected") else None) for x in lst)
+                    why.pop(None, None)
+                    rows[sd] = {"ok": sum(1 for x in lst if not x.get("rejected")), "n": len(lst), "best": ((d.get("best_" + sd) or {}).get("score")),
+                                "why": (why.most_common(1)[0][0] if why else None)}
+                k = d.get("contract") or {}
+                scan.append({"und": u, "decision": d.get("decision"), "side": d.get("side"), "score": d.get("score"), "contract": k.get("tsym"), "ask": k.get("ask"),
+                             "lot_cost": round(k["ask"] * k["lot"]) if k.get("ask") and k.get("lot") else None, "why": ((d.get("reasons") or [""])[0])[:160],
+                             "dir": (getattr(self, "pick_dir", {}) or {}).get(u), "ce": rows["ce"], "pe": rows["pe"]})
+            v["option_scan"] = scan
+        except Exception:  # noqa
+            v["option_scan"] = []
+        try:
+            v["backtest"] = self.app.dbt.view() if self.app and getattr(self.app, "dbt", None) else None
+        except Exception:  # noqa
+            v["backtest"] = None
+        try:
             v["scorecard"] = self.app.chain_tr.scorecard() if self.app and getattr(self.app, "chain_tr", None) else None
         except Exception:  # noqa
             v["scorecard"] = None
@@ -6513,6 +6786,7 @@ class App:
         self.lv = OpeningLowVol(cfg, self.book, self.charges, self.broker, app=self)
         self.fs = FibSwing(cfg, self.book, self.charges, self.broker, app=self)
         self.fno = FnoDesk(cfg, self.book, self.charges, self.broker, app=self)
+        self.dbt = DeskBacktest(self)
         self.trader.defer = self.lv.priority_for
         self.pot = DayPot(cfg, self)
         self.trader.pot, self.chain_tr.pot, self.opt.pot = self.pot, self.pot, self.pot
@@ -6524,6 +6798,7 @@ class App:
         self.chain_tr.rules, self.chain_tr.broker = self.charges, self.broker
         self.opt.extra_trades = lambda: [{"pnl": t["pnl"]} for t in self.chain_tr.s.get("trades") or [] if t.get("pnl") is not None]
         self.chains, self.decisions, self.nfo, self.nfo_day, self.last_decide = {}, {}, None, None, 0.0
+        self.decisions_test = {}
         self.stock_futs_master, self.nfo_loading = {}, False
         self._chain_lock = threading.Lock()
 
@@ -6661,12 +6936,14 @@ class App:
             if u not in want:
                 continue
             try:
-                self.decisions[u] = decide(self.book, ch, self.cfg, regime, self.market if self.market in ("OPEN", "CLOSED", "WEEKEND", "HOLIDAY") else market_state())
+                mk = self.market if self.market in ("OPEN", "CLOSED", "WEEKEND", "HOLIDAY") else market_state()
+                self.decisions[u] = decide(self.book, ch, self.cfg, regime, mk, fit=self.chain_tr.fit_fn())       # best contract the pot can really take
+                self.decisions_test[u] = decide(self.book, ch, self.cfg, regime, mk)                               # best contract ignoring the pot (test book)
             except Exception as e:  # noqa
                 self.decisions[u] = {"underlying": u, "decision": "NO_TRADE", "reasons": [f"engine error: {e}"], "paused": True}
         o = self.chain_tr.s.get("open")
         try:
-            self.chain_tr.shadow_step(self.decisions)
+            self.chain_tr.shadow_step(self.decisions_test)
         except Exception as e:  # noqa
             self.chain_tr.log(f"test book error: {e}")
         if o:
@@ -6686,6 +6963,12 @@ class App:
                 json.dump(self.curve[-1200:], open(self.curve_path, "w"))
             except OSError:
                 pass
+        try:
+            self.chain_tr.shadow_step({})                              # closes test trades at 15:15 even when no fresh decision arrives
+            if now().time() >= dt.time(15, 35) and now().weekday() < 5:
+                self.dbt.maybe_auto()
+        except Exception as e:  # noqa
+            self.chain_tr.log(f"test book / backtest housekeeping error: {e}")
         if now().time() >= dt.time(15, 31) and now().weekday() < 5 and not getattr(self, "_reported", None) == now().date():
             self._reported = now().date()
             self.report = daily_report(self)
