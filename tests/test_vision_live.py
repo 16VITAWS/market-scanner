@@ -1137,3 +1137,27 @@ def test_test_book_follows_signals_the_real_trader_did_not_take_and_the_scorecar
     sc = tr.scorecard()
     assert sc["verdict"] == "TOO EARLY" and sc["all"]["n"] == 1 and sc["test_book"]["n"] == 1 and sc["real"]["n"] == 0
     assert tr.state()["scorecard"]["need"] == 30
+
+
+def test_best_contract_is_chosen_among_those_the_pot_can_take(VL):
+    ch = _chain_fixture(VL); book = VL.Book(); ts = time.time()
+    _quote_chain(VL, book, ch, ts, bull=True)
+    d0 = VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts)
+    first = d0["contract"]
+    d1 = VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts, fit=lambda d: "too dear" if d["tsym"] == first["tsym"] else None)
+    assert d1["contract"]["tsym"] != first["tsym"]                                   # next best contract is used, not "no trade"
+    assert any(x["rejected"] == "too dear" for x in d1["ce"])
+
+
+def test_test_book_closes_left_over_trades_from_an_earlier_day_and_takes_one_per_stock_and_side(VL, tmp_path, monkeypatch):
+    ch = _chain_fixture(VL); book = VL.Book(); ts = time.time()
+    _quote_chain(VL, book, ch, ts, bull=True)
+    tr = VL.ChainTrader({}, book, lambda a, b: None, path=str(tmp_path / "c.json"))
+    monkeypatch.setattr(VL, "now", lambda: dt.datetime(2026, 10, 1, 10, 30, tzinfo=VL.IST))
+    d = VL.decide(book, ch, {"OPT_MIN_SCORE": "60"}, "BULL", "OPEN", ts)
+    tr.shadow_step({d["underlying"]: d}); assert len(tr.s["shadow"]["open"]) == 1
+    d2 = dict(d); d2["contract"] = dict(d["contract"], tsym=d["contract"]["tsym"] + "X", strike=d["contract"]["strike"] + 10)
+    tr.shadow_step({d["underlying"]: d2}); assert len(tr.s["shadow"]["open"]) == 1       # a neighbouring strike is the same bet
+    monkeypatch.setattr(VL, "now", lambda: dt.datetime(2026, 10, 2, 9, 20, tzinfo=VL.IST))
+    tr.shadow_step({})
+    assert not tr.s["shadow"]["open"] and "earlier day" in tr.s["shadow"]["trades"][-1]["why"]
