@@ -572,3 +572,42 @@ def test_scan_repeats_at_10_if_nothing_traded_and_yesterdays_high_low_is_read_fr
     d2, _ = _sector_desk(tmp_path, monkeypatch, 1)
     d2.day = "2026-12-15"; fday, hl = d2.load_daily_hl()
     assert fday == d.day and hl["A"]["h"] == 105.0
+
+
+def _bt_day(day, base, kind):
+    """1-minute bars for one day. kind 'prev': quiet day; 'trend': opening candles above yesterday's high, quiet reference, then a breakout and a rise."""
+    d0 = V.dt.datetime.combine(V.dt.date.fromisoformat(day), V.dt.time(0, 0), V.IST).timestamp() + 9 * 3600 + 15 * 60
+    out = []
+    for m in range(0, 376):
+        ts = d0 + 60 * m
+        if kind == "prev":
+            p = base; out.append([ts, p, p + 0.3 if m == 5 else p, p - 0.3 if m == 6 else p, p, 1000])
+            continue
+        if m < 5:      o, h, l, c, v = 101.0, 101.3, 101.0, 101.1, 1000
+        elif m < 10:   o, h, l, c, v = 101.1, 101.2 if m == 6 else 101.1, 101.0 if m == 7 else 101.1, 101.1, 400
+        elif m < 15:   o, h, l, c, v = 101.2, 101.2, 101.2, 101.2, 800
+        elif m < 20:   o, h, l, c, v = 101.4 if m < 19 else 101.5, 101.6 if m == 19 else 101.4, 101.4, 101.6 if m == 19 else 101.4, 500
+        elif m < 160:  o, h, l, c, v = 101.7, 101.7, 101.7, 101.7, 300
+        else:          o, h, l, c, v = 103.0, 103.0, 103.0, 103.0, 300
+        out.append([ts, o, h, l, c, v])
+    return out
+
+
+def test_backtest_replays_real_style_bars_and_the_volume_base_changes_the_result():
+    days = ["2026-12-28", "2026-12-29"]
+    data = {"AAA": {days[0]: _bt_day(days[0], 100.0, "prev"), days[1]: _bt_day(days[1], 100.0, "trend")}}
+    nifty = {days[0]: _bt_day(days[0], 20000.0, "prev"), days[1]: [[b[0], 20100.0, 20100.0, 20100.0, 20100.0, 0] for b in _bt_day(days[1], 1, "trend")]}
+    cfg = {}
+    fee = lambda side, px, qty: round(px * qty * 0.0003, 2)
+    a = V.lv_bt_sim(data, nifty, days, {"base": "avg3", "mult": 1.0, "mkt": True, "pdhl": True}, cfg, fee)
+    b = V.lv_bt_sim(data, nifty, days, {"base": "ref", "mult": 1.0, "mkt": True, "pdhl": True}, cfg, fee)
+    assert a == []                                   # needs the average of the 3 opening candles: this breakout is below it (the real 30 Dec problem)
+    assert len(b) == 1 and b[0]["side"] == "CALL" and b[0]["net"] > 0 and b[0]["qty"] >= 1 and b[0]["why"] == "square-off"
+    c = V.lv_bt_sim(data, {**nifty, days[1]: [[x[0], 19900.0, 19900.0, 19900.0, 19900.0, 0] for x in nifty[days[1]]]}, days, {"base": "ref", "mult": 1.0, "mkt": True, "pdhl": True}, cfg, fee)
+    assert c == []                                   # NIFTY down: a buy breakout is refused
+    st = V.lv_bt_stats(b, days[1:])
+    assert st["n"] == 1 and st["verdict"] == "TOO FEW TRADES"
+
+
+def test_volume_base_option_uses_the_quiet_reference_candle(tmp_path, monkeypatch):
+    assert V.LV_DEFAULTS["LV_VOL_BASE"] == "avg3"
