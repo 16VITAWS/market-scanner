@@ -1,0 +1,679 @@
+{
+ "engine_version": "2.9.0",
+ "run_at": "2026-12-22T09:17:52+05:30",
+ "data_date": "2026-12-21",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25562.55,
+  "date": "2026-12-21",
+  "sma50": 24563.21,
+  "sma200": 24013.08,
+  "rsi": 52.9,
+  "vol20_annualised_pct": 15.2,
+  "high_vol": false,
+  "ret3m": 0.09849128128832763,
+  "support": [
+   24265.95,
+   25079.6,
+   25507.21
+  ],
+  "resistance": [
+   26083.85
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2026-12-22T09:06:51+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 325.65 > SMA50 291.71 > SMA200 250.88",
+    "Healthy momentum: RSI 64",
+    "Broke previous 20-day high 322.25 on volume 3.4x average",
+    "Beating NIFTY by 15.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 325.65 > SMA50 291.71 > SMA200 250.88"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 64"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 322.25 on volume 3.4x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 15.3% over 3 months"
+    }
+   ],
+   "entry": 325.65,
+   "stop": 299.96,
+   "target": 364.18,
+   "atr": 12.84,
+   "rsi": 63.6,
+   "sma50": 291.71,
+   "sma200": 250.88,
+   "vol_ratio": 3.45,
+   "turnover_cr": 103.0,
+   "symbol": "ENGINERSIN",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Construction",
+   "vol20": 2922148.7,
+   "signal_id": "trend_breakout_swing|ENGINERSIN|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.433,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 1440.70 > SMA50 1264.26 > SMA200 1263.52",
+    "Overbought: RSI 82 (no points; do not chase)",
+    "Broke previous 20-day high 1438.20 on volume 2.8x average",
+    "Beating NIFTY by 12.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 1440.70 > SMA50 1264.26 > SMA200 1263.52"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1438.20 on volume 2.8x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 12.3% over 3 months"
+    }
+   ],
+   "entry": 1440.7,
+   "stop": 1387.52,
+   "target": 1520.47,
+   "atr": 26.59,
+   "rsi": 81.7,
+   "sma50": 1264.26,
+   "sma200": 1263.52,
+   "vol_ratio": 2.76,
+   "turnover_cr": 68.4,
+   "symbol": "ANURAS",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Chemicals",
+   "vol20": 450380.85,
+   "signal_id": "trend_breakout_swing|ANURAS|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.373,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 2864.80 > SMA50 2584.14 > SMA200 2313.94",
+    "Broke previous 20-day high 2792.00 on volume 5.2x average",
+    "Beating NIFTY by 0.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 2864.80 > SMA50 2584.14 > SMA200 2313.94"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 2792.00 on volume 5.2x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 0.1% over 3 months"
+    }
+   ],
+   "entry": 2864.8,
+   "stop": 2665.17,
+   "target": 3164.24,
+   "atr": 99.81,
+   "rsi": 70.3,
+   "sma50": 2584.14,
+   "sma200": 2313.94,
+   "vol_ratio": 5.18,
+   "turnover_cr": 160.1,
+   "symbol": "AZAD",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 502260.25,
+   "signal_id": "trend_breakout_swing|AZAD|2026-12-21",
+   "news": [
+    {
+     "title": "Azad Engineering Share Price Jumps on Rs 1,481 Cr GE Extension - Univest",
+     "link": "https://news.google.com/rss/articles/CBMiyAFBVV95cUxOX3ZvX1ZlYjZmSGhBQWNFd2dPNURkRVlhVlh0TkxYOFJjSWtSdVNUSHRFUGZFbkxDMl96a1JSSzBlVXJmcU9PWENpajdKNGVYZ1lVdkNIUTVzZGJaeUNUOHY4Z1JvSXFRdVVxUERmTHhKVkR2c01KY2lYNG1TUjJoekswanRFaTdpV1dYd2gwaVI0d2tGWkdZN25TenFmV1hIM0IzdEoxNTYya0hnY0ZvYXNUdHhEVnQwQVRtckx5eEQ3Zl9VaFJleQ?oc=5",
+     "published_utc": "2026-12-21T11:55:00+00:00",
+     "source": "Univest",
+     "query": "AZAD NSE share",
+     "id": "b96ea9eb9f06",
+     "tags": [
+      "POSITIVE"
+     ],
+     "sentiment": "POSITIVE",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Azad Engineering (NSE:AZAD): What Is Planned at the Hyderabad Investor Meet on 23 December? - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMizwFBVV95cUxQUHRyTzVoZmF4XzF4LUZOMlNiVFBCQi1mUmhveFdOVGREZGhUTTdXaW9FQVlTMEtxZnZGX0wtMk4xVVREN2Y4NDVaTFMzNHhsbERvMlN3UHFUTlExbU1tbVM1YXpfbkItczBNTEdGakMtNk00S3ZaZkRDOThRVXNpWWRHTXRNeUE2c3IwUXAwck5wb3hCVXhDWmdkc2xtdGFQcVpSNGdsaGNsVEdDd3JBRW5aLVBhRkU3VXpXcUM1cEdiNWVydjFmd2YtTjREUjA?oc=5",
+     "published_utc": "2026-12-20T06:59:00+00:00",
+     "source": "Kalkine India",
+     "query": "AZAD NSE share",
+     "id": "782984bc96be",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Azad Engineering shares rally 8% on signing \u20b91,481 crore supply order extension; all you need to know - Dailyhunt",
+     "link": "https://news.google.com/rss/articles/CBMiigJBVV95cUxOZkhWdmVYV3BEVmJueE9fRVlHSnFydFlucDdfd2VEbzcwaHlSVmpiY0E2WGgtdERnNXNZdzFwZUt0bWEzeHp6Nml5cnJKMVlVVUF5R2J5aWtBaEZ6MktQbTZVRHQ3WHdvcnBEWl8tZV9EZzdfVzEzejFlbTJqbkNlcl9nV2F6UWRvSGstZFBoQXh6Nl82RGszVlctNnZjcGlsZm9Uc1JoNDVWSnBNdExORXRrVkpNMWVLd0t5M3NNU254TEhVTVRZdzBOc3VxRTB4bFo4UXItbDZwajhTMUZSRUIzT1JEWXRzcWk4YXRCeUQtY2M2bVBIcl9NT3llVGg0WVZzRzllam16dw?oc=5",
+     "published_utc": "2026-12-21T11:10:17+00:00",
+     "source": "Dailyhunt",
+     "query": "AZAD NSE share",
+     "id": "7810f515bf7b",
+     "tags": [
+      "POSITIVE"
+     ],
+     "sentiment": "POSITIVE",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.375,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 5762.50 > SMA50 5060.12 > SMA200 4593.69",
+    "Overbought: RSI 76 (no points; do not chase)",
+    "Broke previous 20-day high 5696.00 on volume 3.9x average",
+    "Beating NIFTY by 10.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 5762.50 > SMA50 5060.12 > SMA200 4593.69"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 5696.00 on volume 3.9x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 10.5% over 3 months"
+    }
+   ],
+   "entry": 5762.5,
+   "stop": 5455.51,
+   "target": 6222.99,
+   "atr": 153.5,
+   "rsi": 75.9,
+   "sma50": 5060.12,
+   "sma200": 4593.69,
+   "vol_ratio": 3.86,
+   "turnover_cr": 663.6,
+   "symbol": "HAL",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 1050385.3,
+   "signal_id": "trend_breakout_swing|HAL|2026-12-21",
+   "news": [
+    {
+     "title": "HAL Share Price - Upstox",
+     "link": "https://news.google.com/rss/articles/CBMickFVX3lxTE4tUFdRZEtFZklMX2N5Q05VdGhNdHpnUWZCcUN6TUlYZVN1V0M3WUZMa2dhY01yS1Y5NDJYMnFKdERnamZ6b1dwQm9LSVVtSmFBekZaTzhhYi1MR3lvRFREMzJmdFlaR3FWOWxqMTRoWW5Fdw?oc=5",
+     "published_utc": "2026-12-21T16:59:24+00:00",
+     "source": "Upstox",
+     "query": "HAL NSE share",
+     "id": "65b597cc89cb",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Defence Stock: HAL's Tejas Mk1A Breakthrough May Trigger Re-Rating, Four Brokerages See Up To 22% Upside - NDTV Profit",
+     "link": "https://news.google.com/rss/articles/CBMinwJBVV95cUxORVNGdkJEa1J0ZE1zQ1Z2cjNxRXVIb3JhZTB2VlN2Z0UyNmN3WUJSWjFUSXdjMUtBWFVhSk16SWY5MWRYaGFHcU5mcnJFc2F2a2EzZlNrY09WUEhQUUFRXzVuZVlaYmR0UzN3dDRvOUpBOFI1Y3NSMTg5bEtpSFNiWEs0Yl9PQjNhUEo2NkVTRjlUQWVCcEdaSHRrS2xQRkVsMVNnTDJwUFRGU0o0RUppYUpqTWZRLU80d1dhenREbFVlekNPWkM2b2F0bjVhUThqci12QkZ3QmhRMkhtNjZhN0YzcDFpVTVHdTJrYU1hT3k4TXpzNHJQVy0xeVJ0SEx4dElxQl8ydE9pbWRPY3oza2JfYVlEZGMtanRZbGd2SdIBpwJBVV95cUxQZUMzeGVGTmZGdW1ENTlNOG9pZEVJeVBIVEItanhvMGJHeHV2Q2pSdlUzNjdjUFJrQUxreWV5LUlXUEcySlN0TGxmRUswYUE3bjR0Z2Z3UDRBWFVPQ3RUMTdsVzFDR2VSRjQ1VHpEd0lCV1VaczJzQzZpQkxLTmlEblY4bkJUSGV2bkdsdUtNbEs0NWIxUWVualY3Zm52VExFMDhzU3g1andhR0xzWGVPRmx4TGZwRWU1cWdIQ1BCT0RGdWZrTU1rT01zTEk5LVlrMWtpUXNRQldUaHIzUDJaZHl0MVU2bVY2VENxaDFtY01IVUE2QVJhRmxZblZhNV9FbG9KTlR3UElSbk9vcmJ3WEpXMEE0QWgyMENncTN1azVMaVN6anU0?oc=5",
+     "published_utc": "2026-12-21T01:45:11+00:00",
+     "source": "NDTV Profit",
+     "query": "HAL NSE share",
+     "id": "f847f84ff4b2",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.355,
+   "ai_view": "DISAGREES"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 1050.40 < SMA50 1185.93 < SMA200 1307.67",
+    "Broke previous 20-day low 1066.00 on volume 2.5x average",
+    "Lagging NIFTY by 24.6% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1050.40 < SMA50 1185.93 < SMA200 1307.67"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 1066.00 on volume 2.5x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 24.6% over 3 months"
+    }
+   ],
+   "entry": 1050.4,
+   "stop": 992.01,
+   "target": 1137.99,
+   "atr": 29.2,
+   "rsi": 21.2,
+   "sma50": 1185.93,
+   "sma200": 1307.67,
+   "vol_ratio": 2.51,
+   "turnover_cr": 18.3,
+   "symbol": "ACC",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Construction Materials",
+   "vol20": 158506.45,
+   "signal_id": "trend_breakout_swing|ACC|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.385,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 1269.70 < SMA50 1360.27 < SMA200 1383.96",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 35",
+    "Lagging NIFTY by 18.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1269.70 < SMA50 1360.27 < SMA200 1383.96"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 18.3% over 3 months"
+    }
+   ],
+   "entry": 1269.7,
+   "stop": 1179.58,
+   "target": 1404.89,
+   "atr": 45.06,
+   "rsi": 35.2,
+   "sma50": 1360.27,
+   "sma200": 1383.96,
+   "vol_ratio": 0.8,
+   "turnover_cr": 317.2,
+   "symbol": "ADANIENSOL",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Power",
+   "vol20": 2352478.85,
+   "signal_id": "trend_breakout_swing|ADANIENSOL|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.418,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 2265.80 < SMA50 2603.21 < SMA200 2682.88",
+    "Broke previous 20-day low 2385.80 on volume 44.9x average",
+    "Lagging NIFTY by 32.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 2265.80 < SMA50 2603.21 < SMA200 2682.88"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 2385.80 on volume 44.9x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 32.3% over 3 months"
+    }
+   ],
+   "entry": 2265.8,
+   "stop": 2114.66,
+   "target": 2492.51,
+   "atr": 75.57,
+   "rsi": 16.6,
+   "sma50": 2603.21,
+   "sma200": 2682.88,
+   "vol_ratio": 44.89,
+   "turnover_cr": 1316.4,
+   "symbol": "ADANIENT",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Metals & Mining",
+   "vol20": 1735804.0,
+   "signal_id": "trend_breakout_swing|ADANIENT|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.404,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 700.75 < SMA50 723.75 < SMA200 804.96",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 37",
+    "Lagging NIFTY by 21.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 700.75 < SMA50 723.75 < SMA200 804.96"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 37"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 21.2% over 3 months"
+    }
+   ],
+   "entry": 700.75,
+   "stop": 671.29,
+   "target": 744.94,
+   "atr": 14.73,
+   "rsi": 37.3,
+   "sma50": 723.75,
+   "sma200": 804.96,
+   "vol_ratio": 1.02,
+   "turnover_cr": 17.6,
+   "symbol": "ARE&M",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 245689.1,
+   "signal_id": "trend_breakout_swing|ARE&M|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.348,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 324.25 < SMA50 368.72 < SMA200 411.07",
+    "Broke previous 20-day low 339.10 on volume 2.0x average",
+    "Lagging NIFTY by 25.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 324.25 < SMA50 368.72 < SMA200 411.07"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 339.10 on volume 2.0x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 25.2% over 3 months"
+    }
+   ],
+   "entry": 324.25,
+   "stop": 304.02,
+   "target": 354.6,
+   "atr": 10.12,
+   "rsi": 23.0,
+   "sma50": 368.72,
+   "sma200": 411.07,
+   "vol_ratio": 1.98,
+   "turnover_cr": 93.3,
+   "symbol": "AMBUJACEM",
+   "bar": "2026-12-21",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Construction Materials",
+   "vol20": 2493085.2,
+   "signal_id": "trend_breakout_swing|AMBUJACEM|2026-12-21",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.418,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "blocked": [
+  {
+   "symbol": "BELRISE",
+   "score": 5,
+   "reason": "news-risk word in a headline from the last 3 days; check before acting",
+   "why": [
+    "Uptrend: close 279.67 > SMA50 230.10 > SMA200 223.67",
+    "Overbought: RSI 80 (no points; do not chase)",
+    "Broke previous 20-day high 251.27 on volume 57.3x average",
+    "Beating NIFTY by 12.1% over 3 months"
+   ],
+   "entry": 279.67,
+   "ai_p": 0.379,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "scanned": 464,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "ENGINERSIN: duplicate order blocked",
+   "ANURAS: duplicate order blocked",
+   "AZAD: duplicate order blocked",
+   "HAL: duplicate order blocked"
+  ],
+  "US-SWING": [
+   "Nothing to do: no fills, no exits, no new entries."
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-FNO-OPT": [
+   "No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."
+  ],
+  "IN-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AADHARHFC": "20-day turnover 10.0 (x1e7) below 10",
+  "AIIL": "20-day turnover 5.4 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.6 (x1e7) below 10",
+  "BHARATCOAL": "price 28.24 below minimum 50",
+  "CENTRALBK": "price 31.86 below minimum 50",
+  "GALLANTT": "20-day turnover 9.2 (x1e7) below 10",
+  "HONAUT": "20-day turnover 9.7 (x1e7) below 10",
+  "IRB": "price 15.89 below minimum 50",
+  "IOB": "price 28.31 below minimum 50",
+  "INOXWIND": "price 48.35 below minimum 50",
+  "JPPOWER": "price 11.08 below minimum 50",
+  "KSB": "20-day turnover 8.3 (x1e7) below 10",
+  "KIRLOSBROS": "20-day turnover 7.4 (x1e7) below 10",
+  "MMTC": "price 49.23 below minimum 50",
+  "MSUMI": "price 42.02 below minimum 50",
+  "NSLNISP": "price 34.79 below minimum 50",
+  "NAVA": "20-day turnover 9.0 (x1e7) below 10",
+  "NUVOCO": "20-day turnover 7.8 (x1e7) below 10",
+  "OLAELEC": "price 29.70 below minimum 50",
+  "RITES": "20-day turnover 8.2 (x1e7) below 10",
+  "RPOWER": "price 15.46 below minimum 50",
+  "SAGILITY": "price 43.24 below minimum 50",
+  "SARDAEN": "20-day turnover 9.6 (x1e7) below 10",
+  "SUZLON": "price 31.98 below minimum 50",
+  "TTML": "price 29.76 below minimum 50",
+  "NIACL": "20-day turnover 8.6 (x1e7) below 10",
+  "TRIDENT": "price 25.27 below minimum 50",
+  "UCOBANK": "price 22.85 below minimum 50",
+  "UTIAMC": "20-day turnover 5.4 (x1e7) below 10",
+  "VISL": "price 21.80 below minimum 50",
+  "VOGL": "price 24.63 below minimum 50",
+  "VEDPOWER": "price 32.01 below minimum 50",
+  "IDEA": "price 10.97 below minimum 50",
+  "YESBANK": "price 18.47 below minimum 50",
+  "ZYDUSWELL": "20-day turnover 7.2 (x1e7) below 10"
+ }
+}

@@ -1,0 +1,748 @@
+{
+ "engine_version": "2.9.0",
+ "run_at": "2026-12-24T01:16:24+05:30",
+ "data_date": "2026-12-23",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25526.0,
+  "date": "2026-12-23",
+  "sma50": 24687.99,
+  "sma200": 24014.66,
+  "rsi": 52.0,
+  "vol20_annualised_pct": 12.2,
+  "high_vol": false,
+  "ret3m": 0.09018843818906741,
+  "support": [
+   24265.95,
+   25079.6,
+   25507.21
+  ],
+  "resistance": [
+   26083.85
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2026-12-24T01:07:20+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 4525.00 > SMA50 3895.38 > SMA200 3209.18",
+    "Broke previous 20-day high 4467.60 on volume 1.6x average",
+    "Beating NIFTY by 23.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 4525.00 > SMA50 3895.38 > SMA200 3209.18"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 4467.60 on volume 1.6x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 23.1% over 3 months"
+    }
+   ],
+   "entry": 4525.0,
+   "stop": 4242.56,
+   "target": 4948.67,
+   "atr": 141.22,
+   "rsi": 73.2,
+   "sma50": 3895.38,
+   "sma200": 3209.18,
+   "vol_ratio": 1.57,
+   "turnover_cr": 194.0,
+   "symbol": "ACUTAAS",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Healthcare",
+   "vol20": 440886.7,
+   "signal_id": "trend_breakout_swing|ACUTAAS|2026-12-23",
+   "news": [
+    {
+     "title": "Acutaas Chemicals Ltd Market Cap \u2013 NSE:ACUTAAS - TradingView",
+     "link": "https://news.google.com/rss/articles/CBMiekFVX3lxTE9zRzVDVGNMN20yR2poOTVMZ2thREhvYVZyRDJzS0ZHRG9iZFdORjUzajV4YWlyTktrTEVCVUNEcjlqc19ZZjJiQVdNblRMdTl2UlBZUDVPOFp5MlZkc2NzSkNvUmlwdHRHTTJxWlhyVUV0MHU3N010bFZR?oc=5",
+     "published_utc": "2026-12-23T04:32:07+00:00",
+     "source": "TradingView",
+     "query": "ACUTAAS NSE share",
+     "id": "e91fff077d82",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Trade Spotlight: How should you trade Engineers India, Titan Company, Acutaas Chemicals, Paras Defence,... - Moneycontrol.com",
+     "link": "https://news.google.com/rss/articles/CBMirAJBVV95cUxNQ1Q3bGowb0NsT1BBNDV5VVFkQ2M1amNRQlp3Sl8zWEtrUUNEWE5ENDJHa1VFc3lKRE5GTWVMZ282ZEtrM3pfaU05TlRDczFVV3RGSG5QNzRJcXFvZUpWZm5UN0FuOTVFQjhubFA3LVJWckNRVlB6cXVBc2ExWk50bWJXa19IN2VvZTJMVkNIaE5zV3RTbnJ4Z2lTZjZSb3FxeWdQT2JETDVpc1VWZklvZ3lCRkVCcGZpaTllOHprYlJTZXVLdUZuVkdNbGRmQmVnRkxoTkFJSC1mVkMzbnJTQ1E0bnBvbElISnNsamNnR0JMM1hNdFlKRm5PRGl2ZS1IcXB4a2pvek9rRG03Q3RjV2I4bWU5NnhZdnJLWks0NTlEdUFxS0dkTk5ERlrSAbICQVVfeXFMTlJUVnNPWFREdmNTSVZycU9TZE4tSkdtTFV4UDhiMUJNUHN2VFFJYklfejBubUk4SzlpekdwdlhiUE4tLU9EUS1tNDRYSmNJbW53UDNnNkRISjRjZ1BnaUFpZDlCTGNIUnJpMUg1dDZzRDFzZlNHaDZVLUtuaDdGLUdRdWI3em0zOWZicV9GcERHY2hGT0NRcnFWcVdXMldOVFhfTWdWYnJxS2ZUbE1kYjdQd0s1SHNqSkJlR0pLNno4b3pSYkhtdFotQ3Q0eFdTZC1waGlRWndOTkY1aTdLZW9XTVFoejRocUF1SllHb0dQeHRQamhRSGZsdXhoaDN5YzR5X2tuVFNyTC1aTFl4MW9yV1luQ1FZTTVISGsyVUpOU1JpNTZzaEV5NG1yMDhwRFhR?oc=5",
+     "published_utc": "2026-12-23T02:56:36+00:00",
+     "source": "Moneycontrol.com",
+     "query": "ACUTAAS NSE share",
+     "id": "44decbcebff8",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.404,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 3270.00 > SMA50 2548.43 > SMA200 2136.26",
+    "Overbought: RSI 76 (no points; do not chase)",
+    "Broke previous 20-day high 2967.50 on volume 5.0x average",
+    "Beating NIFTY by 28.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 3270.00 > SMA50 2548.43 > SMA200 2136.26"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 2967.50 on volume 5.0x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 28.5% over 3 months"
+    }
+   ],
+   "entry": 3270.0,
+   "stop": 3051.96,
+   "target": 3597.06,
+   "atr": 109.02,
+   "rsi": 76.0,
+   "sma50": 2548.43,
+   "sma200": 2136.26,
+   "vol_ratio": 4.98,
+   "turnover_cr": 449.2,
+   "symbol": "BOSCHLTD",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 1267800.0,
+   "signal_id": "trend_breakout_swing|BOSCHLTD|2026-12-23",
+   "news": [
+    {
+     "title": "Bosch Ltd. (BOSCHLTD) Share Price rises 6.98% as stock trades near lifetime high - Univest",
+     "link": "https://news.google.com/rss/articles/CBMihwFBVV95cUxQQ3drT21nRHpPeE1nWFFESGdRZzN6R19LdEs1TVJQMEhMbVlqcEdIZVpWTUhRVkpqeTZzVlladFJiazNsUjg5bFRXNlNkVE52VWZucFRzV3Y3OThvdVdtRlRSeUM3NkJxUVJuU1JtTEhPSXoxQ3drbllvWXF5VDhGTG5RQ1hLd1k?oc=5",
+     "published_utc": "2026-12-23T05:24:00+00:00",
+     "source": "Univest",
+     "query": "BOSCHLTD NSE share",
+     "id": "c83c45027af7",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bosch Shares Today: How One \u20b954,735 Share Becomes 20 After Split and Bonus - NiftyTrader",
+     "link": "https://news.google.com/rss/articles/CBMiggFBVV95cUxQVjltR1M3b0hUeG9QNnVPTThXUUxEa3NuNENjSVdyUzVTdlZnamFwZWR6eHRsUXNtbHVkY1NQdnB0TWhKZ3BUZ1hhR0xxcWFpVzdqNjZwbHY5WUhMSzR6TUZrRldqbkVfR1lFQ1QyNHdxckFsRDNEOGloRnBvN29Tc2V3?oc=5",
+     "published_utc": "2026-12-23T05:15:55+00:00",
+     "source": "NiftyTrader",
+     "query": "BOSCHLTD NSE share",
+     "id": "3a0adfb140e5",
+     "tags": [
+      "EVENT"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bosch Ltd. Share Price at yearly low: price and metrics - Univest",
+     "link": "https://news.google.com/rss/articles/CBMifkFVX3lxTE1lYWMxRTBFOENCWXJwLUJQcVlhTmtwYzhCWVZvQWk4QmZyR2hZbXpFRW9TYVp1TGdzRzdVdEVvX1g1NHJCbzgxdktXem1jYU5Mc3VDdThYWE5kM3JFX1JzeVZkY09WUXAyMkdlVkhzWlRtbGtkN2NHeG9tV09TZw?oc=5",
+     "published_utc": "2026-12-23T03:58:00+00:00",
+     "source": "Univest",
+     "query": "BOSCHLTD NSE share",
+     "id": "6d4a6e74174d",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Volumes spurt at Bosch Ltd counter - Dailyhunt",
+     "link": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxNYjhja3AyVWZhS2ZEaHd1LThWcGloR0xqVVA0WmUxSXRoeS10OXE2S1ZqbmY2ckM4UkhTWjNLa3BkRmNfRmhsZVlBN3FDU3puMWRhdE82RGRFLVpuek5OM19NUV9LRlhLOUxMOGVBbW5ramFuM2JFQ0x5d1JKcWlLNk1leGlNcXBCajNJTmlISkdncThnbTY2RDZKbkcxTHVKaGpicjdoQkUtNHhxa0RwSFVnRXRYaFlDczFqSVpCSzU?oc=5",
+     "published_utc": "2026-12-23T10:08:16+00:00",
+     "source": "Dailyhunt",
+     "query": "BOSCHLTD NSE share",
+     "id": "d769f239062e",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.364,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 2001.30 > SMA50 1612.88 > SMA200 1578.48",
+    "Overbought: RSI 82 (no points; do not chase)",
+    "Broke previous 20-day high 1943.70 on volume 2.1x average",
+    "Beating NIFTY by 8.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 2001.30 > SMA50 1612.88 > SMA200 1578.48"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1943.70 on volume 2.1x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 8.3% over 3 months"
+    }
+   ],
+   "entry": 2001.3,
+   "stop": 1858.1,
+   "target": 2216.1,
+   "atr": 71.6,
+   "rsi": 81.6,
+   "sma50": 1612.88,
+   "sma200": 1578.48,
+   "vol_ratio": 2.11,
+   "turnover_cr": 41.7,
+   "symbol": "POLYMED",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Healthcare",
+   "vol20": 216691.7,
+   "signal_id": "trend_breakout_swing|POLYMED|2026-12-23",
+   "news": [
+    {
+     "title": "Poly Medicure Limited Market Cap \u2013 NSE:POLYMED - TradingView",
+     "link": "https://news.google.com/rss/articles/CBMiekFVX3lxTE1hNkM3cUk1Z2xkWW1xdUxqQ1pPZ2N3anNjN0gyRzhnQkJza3JGbzFwdElEU2FEbFFTNTFLZFZOZ1phNUNsYngzLXJIYzFKMlN2RGJ5SnlvcWlPU2Fvdjh2SEFTeGIwaEh3VzU4ajI3N190T2RPckx6MkdR?oc=5",
+     "published_utc": "2026-12-22T18:17:48+00:00",
+     "source": "TradingView",
+     "query": "POLYMED NSE share",
+     "id": "ec42992a2123",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Poly Medicure POLYMED: Investor Meet with WCM Cancelled - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiwwFBVV95cUxNRllwNV9RZThsa0VYQ1pJWF9kY0FGRlFqWXRzUHJKQzFiZlUxQXdaVDMtaG1ZOWpGenI4TTYxVmNISVNxWm5aYmZ5QnVSYUpFNUxhV1lINTFJNW5VazV3dXBjOUdaY3NrbUJQb0lVZ2tPZ01TRDBwU09nNVg3RDhzaTl0R2Q1RW1YRGsxU2V5QXRMdl9oVS0wN3NLczBYcHQzZWtpVm1GeVdyRzdGTmVkMDdKam5ZR1gxSDg5RG5fa3dRak0?oc=5",
+     "published_utc": "2026-12-21T11:08:00+00:00",
+     "source": "Kalkine India",
+     "query": "POLYMED NSE share",
+     "id": "9c15e7c3a043",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.45,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 496.00 < SMA50 520.47 < SMA200 569.43",
+    "Weak momentum: RSI 35",
+    "Broke previous 20-day low 502.25 on volume 1.6x average",
+    "Lagging NIFTY by 19.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 496.00 < SMA50 520.47 < SMA200 569.43"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 502.25 on volume 1.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 19.5% over 3 months"
+    }
+   ],
+   "entry": 496.0,
+   "stop": 466.11,
+   "target": 540.83,
+   "atr": 14.94,
+   "rsi": 34.8,
+   "sma50": 520.47,
+   "sma200": 569.43,
+   "vol_ratio": 1.62,
+   "turnover_cr": 14.8,
+   "symbol": "VTL",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Textiles",
+   "vol20": 273033.45,
+   "signal_id": "trend_breakout_swing|VTL|2026-12-23",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.384,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 189.26 < SMA50 196.19 < SMA200 201.75",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 42",
+    "Lagging NIFTY by 17.4% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 189.26 < SMA50 196.19 < SMA200 201.75"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 42"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 17.4% over 3 months"
+    }
+   ],
+   "entry": 189.26,
+   "stop": 179.04,
+   "target": 204.6,
+   "atr": 5.11,
+   "rsi": 41.5,
+   "sma50": 196.19,
+   "sma200": 201.75,
+   "vol_ratio": 0.62,
+   "turnover_cr": 602.2,
+   "symbol": "ADANIPOWER",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Power",
+   "vol20": 31384257.7,
+   "signal_id": "trend_breakout_swing|ADANIPOWER|2026-12-23",
+   "news": [
+    {
+     "title": "Adani Power Ltd (ADANIPOWER: NSE) Stock price and news \u2013 Google Finance - Google",
+     "link": "https://news.google.com/rss/articles/CBMibEFVX3lxTE9xZ2xkM19nZWZ4WDFrazNXbGh6MFlxYmVlc1kwNzhOODZXWVlPV3ppVWNoellFeGY1dzhpTThwb2NhRnlWV0Q0WXl1UnlnWDVRMkdLV3BuTG9hLVlXRW9yS1JvalVOcnBZdm1fWA?oc=5",
+     "published_utc": "2026-12-21T10:09:02+00:00",
+     "source": "Google",
+     "query": "ADANIPOWER NSE share",
+     "id": "8384e2ebd447",
+     "tags": [
+      "EVENT"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Adani Power Reschedules Q4FY26 Earnings Conference Call to April 30, 2026 - scanx.trade",
+     "link": "https://news.google.com/rss/articles/CBMi0gFBVV95cUxPb3h2WGZ0ZXBPM2E4bU5WNmt6ZF9sN2dUV2xoSnh0S1VFVnlpSkZFalFGLVN6em5xdHJtd04xVTlGNG10dkJQWWhsRTB2bUJOZnkxM2VGSUVoTEtCMGUtLUlQVlVfd095SnJjT0RuZzB5TVRWNUlBQ0plSldsSmhMN3pyVU9acTloaHprTnFkZ0pUU0RjV0xrN1NDTDBNbUFDcVd4MVlZdDRRbk5ETkUwTlJhc2hZQmE2THhKbWtjbC1HVC0zcVM5azg4Mm9odzZCbGc?oc=5",
+     "published_utc": "2026-12-22T08:51:24+00:00",
+     "source": "scanx.trade",
+     "query": "ADANIPOWER NSE share",
+     "id": "397178b2f8e0",
+     "tags": [
+      "EVENT"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": true,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": true,
+   "news_status": "ok",
+   "ai_p": 0.351,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 693.45 < SMA50 722.83 < SMA200 803.50",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 35",
+    "Lagging NIFTY by 21.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 693.45 < SMA50 722.83 < SMA200 803.50"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 21.2% over 3 months"
+    }
+   ],
+   "entry": 693.45,
+   "stop": 664.66,
+   "target": 736.64,
+   "atr": 14.4,
+   "rsi": 34.5,
+   "sma50": 722.83,
+   "sma200": 803.5,
+   "vol_ratio": 1.06,
+   "turnover_cr": 17.5,
+   "symbol": "ARE&M",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 243786.05,
+   "signal_id": "trend_breakout_swing|ARE&M|2026-12-23",
+   "news": [
+    {
+     "title": "Amara Raja Energy & Mobility Ltd Market Cap \u2013 NSE:ARE&M - TradingView",
+     "link": "https://news.google.com/rss/articles/CBMid0FVX3lxTE9rbHpZbnVyU0VxZlF0Mi1aaWVJaFRkSnlBSGhoRjR0M3ROdDRfNHB3TWlieTY4eF9kOS1fMWtEaUVaT0xPdTNFeFJuX1NYWTJKYnRsZ3hmN0JmcEtfM1hnYk5TelIyTDZuc1g0SU1TMmpHdndEb0Zr?oc=5",
+     "published_utc": "2026-12-22T19:53:00+00:00",
+     "source": "TradingView",
+     "query": "ARE&M NSE share",
+     "id": "f9078614cc07",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.348,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 417.80 < SMA50 439.19 < SMA200 453.91",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 39",
+    "Lagging NIFTY by 7.9% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 417.80 < SMA50 439.19 < SMA200 453.91"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 39"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 7.9% over 3 months"
+    }
+   ],
+   "entry": 417.8,
+   "stop": 389.16,
+   "target": 460.76,
+   "atr": 14.32,
+   "rsi": 39.0,
+   "sma50": 439.19,
+   "sma200": 453.91,
+   "vol_ratio": 0.66,
+   "turnover_cr": 25.2,
+   "symbol": "ELECON",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 569920.35,
+   "signal_id": "trend_breakout_swing|ELECON|2026-12-23",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.389,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 484.75 < SMA50 493.35 < SMA200 525.58",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 44",
+    "Lagging NIFTY by 15.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 484.75 < SMA50 493.35 < SMA200 525.58"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 44"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 15.3% over 3 months"
+    }
+   ],
+   "entry": 484.75,
+   "stop": 459.14,
+   "target": 523.16,
+   "atr": 12.8,
+   "rsi": 44.0,
+   "sma50": 493.35,
+   "sma200": 525.58,
+   "vol_ratio": 0.28,
+   "turnover_cr": 125.1,
+   "symbol": "JSWENERGY",
+   "bar": "2026-12-23",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Power",
+   "vol20": 2700712.75,
+   "signal_id": "trend_breakout_swing|JSWENERGY|2026-12-23",
+   "news": [
+    {
+     "title": "JSW Energy Limited Market Cap \u2013 NSE:JSWENERGY - TradingView",
+     "link": "https://news.google.com/rss/articles/CBMifEFVX3lxTFBlTl9MSW5IcDkxVXdMNU5sMklzSE9qYmJDallvRm9CTzdpWnI3eFNhVWM4ajFBVjhiWWlhZjBzMFlFUW5ieGV3VTFTZE1PX3Q2cmNpMmJFNWJFU0VReUlOYnhsTTBBbnZHYlRJdVd1dXh1aW1iS1huRE9WSFY?oc=5",
+     "published_utc": "2026-12-22T16:16:31+00:00",
+     "source": "TradingView",
+     "query": "JSWENERGY NSE share",
+     "id": "219652c9e536",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.342,
+   "ai_view": "DISAGREES"
+  }
+ ],
+ "blocked": [],
+ "scanned": 465,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "ACUTAAS: duplicate order blocked",
+   "BOSCHLTD: duplicate order blocked",
+   "POLYMED: duplicate order blocked"
+  ],
+  "US-SWING": [
+   "Nothing to do: no fills, no exits, no new entries."
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-FNO-OPT": [
+   "No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."
+  ],
+  "IN-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "NATGAS": [
+   "high/low/close inconsistent",
+   "price jump > 25% on 2026-01-29 (corporate action or bad tick?)"
+  ],
+  "LOW": [
+   "high/low/close inconsistent",
+   "1 expected sessions absent (holiday list unverified or feed gap)"
+  ],
+  "LMT": [
+   "high/low/close inconsistent",
+   "1 expected sessions absent (holiday list unverified or feed gap)"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AADHARHFC": "20-day turnover 9.2 (x1e7) below 10",
+  "AIIL": "20-day turnover 5.5 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.5 (x1e7) below 10",
+  "BHARATCOAL": "price 28.89 below minimum 50",
+  "CENTRALBK": "price 31.80 below minimum 50",
+  "GALLANTT": "20-day turnover 6.2 (x1e7) below 10",
+  "HONAUT": "20-day turnover 9.5 (x1e7) below 10",
+  "IRB": "price 15.82 below minimum 50",
+  "IOB": "price 27.67 below minimum 50",
+  "JPPOWER": "price 11.09 below minimum 50",
+  "KSB": "20-day turnover 8.0 (x1e7) below 10",
+  "KIRLOSBROS": "20-day turnover 6.9 (x1e7) below 10",
+  "MMTC": "price 48.31 below minimum 50",
+  "MSUMI": "price 41.73 below minimum 50",
+  "NSLNISP": "price 34.95 below minimum 50",
+  "NAVA": "20-day turnover 8.2 (x1e7) below 10",
+  "NUVOCO": "20-day turnover 6.2 (x1e7) below 10",
+  "OLAELEC": "price 29.80 below minimum 50",
+  "RITES": "20-day turnover 7.8 (x1e7) below 10",
+  "RPOWER": "price 15.45 below minimum 50",
+  "SAGILITY": "price 42.67 below minimum 50",
+  "SARDAEN": "20-day turnover 8.3 (x1e7) below 10",
+  "SUZLON": "price 31.30 below minimum 50",
+  "TTML": "price 29.81 below minimum 50",
+  "NIACL": "20-day turnover 8.3 (x1e7) below 10",
+  "TRIDENT": "price 24.69 below minimum 50",
+  "UCOBANK": "price 22.53 below minimum 50",
+  "UTIAMC": "20-day turnover 5.6 (x1e7) below 10",
+  "VISL": "price 21.18 below minimum 50",
+  "VOGL": "price 24.13 below minimum 50",
+  "VEDPOWER": "price 31.96 below minimum 50",
+  "IDEA": "price 10.86 below minimum 50",
+  "YESBANK": "price 18.47 below minimum 50",
+  "ZYDUSWELL": "20-day turnover 6.8 (x1e7) below 10"
+ }
+}

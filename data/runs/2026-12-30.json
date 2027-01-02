@@ -1,0 +1,867 @@
+{
+ "engine_version": "2.9.0",
+ "run_at": "2026-12-31T01:54:37+05:30",
+ "data_date": "2026-12-30",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25078.65,
+  "date": "2026-12-30",
+  "sma50": 24894.37,
+  "sma200": 24026.97,
+  "rsi": 41.9,
+  "vol20_annualised_pct": 8.9,
+  "high_vol": false,
+  "ret3m": 0.08375575290075843,
+  "support": [
+   23786.8,
+   24025.65,
+   24265.95
+  ],
+  "resistance": [
+   25424.35,
+   26083.85
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2026-12-31T01:45:50+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 1115.40 > SMA50 1053.21 > SMA200 992.85",
+    "Healthy momentum: RSI 59",
+    "Broke previous 20-day high 1112.90 on volume 2.3x average",
+    "Beating NIFTY by 3.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 1115.40 > SMA50 1053.21 > SMA200 992.85"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 59"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1112.90 on volume 2.3x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 3.5% over 3 months"
+    }
+   ],
+   "entry": 1115.4,
+   "stop": 1060.11,
+   "target": 1198.33,
+   "atr": 27.64,
+   "rsi": 58.9,
+   "sma50": 1053.21,
+   "sma200": 992.85,
+   "vol_ratio": 2.33,
+   "turnover_cr": 669.5,
+   "symbol": "BAJFINANCE",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 5758843.55,
+   "signal_id": "trend_breakout_swing|BAJFINANCE|2026-12-30",
+   "news": [
+    {
+     "title": "Bajaj Finance Share Price - Live NSE: BAJFINANCE Stock Price & Chart - Upstox",
+     "link": "https://news.google.com/rss/articles/CBMibEFVX3lxTE9uWDYwYU9rV1lTNktHU2ZCaFBmU3p2OWIxTjZJNWZ3dVpZU0F3bG1wTVQ1QzFta3RNbGlKam1rV3NPd0ZsUDVGMm9mX2JVZkUyZWRwckVSRWxTNmFzbzFJak5BRDY1VU1qblFtSQ?oc=5",
+     "published_utc": "2026-12-29T04:53:04+00:00",
+     "source": "Upstox",
+     "query": "BAJFINANCE NSE share",
+     "id": "72b2376219d5",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bajaj Finance Ltd. Share Price Today - Bajaj Finance Ltd. Stock Price Live NSE/BSE - CNBC TV18",
+     "link": "https://news.google.com/rss/articles/CBMiggFBVV95cUxNODU5Y2xkN1gxcTZKUkw3RUVvVzFwQlFXcHBKZmlUa2lSbmpfVnlkc0JEWHZGdWZJX3hYdy1TRllhQXRCdVJBTTctUmYzV1lQRm4wSnEzdUhjbkl5dzRyRGVpRmt5ZlljY05DenZzdnJ3X2d1M2Z6MXZsOTJzVU83cnNn?oc=5",
+     "published_utc": "2026-12-28T10:20:00+00:00",
+     "source": "CNBC TV18",
+     "query": "BAJFINANCE NSE share",
+     "id": "1243654efd93",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.378,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 5511.50 > SMA50 4782.55 > SMA200 3568.98",
+    "Healthy momentum: RSI 67",
+    "Broke previous 20-day high 5500.00 on volume 6.5x average",
+    "Beating NIFTY by 9.8% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 5511.50 > SMA50 4782.55 > SMA200 3568.98"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 67"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 5500.00 on volume 6.5x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 9.8% over 3 months"
+    }
+   ],
+   "entry": 5511.5,
+   "stop": 5147.13,
+   "target": 6058.05,
+   "atr": 182.18,
+   "rsi": 67.2,
+   "sma50": 4782.55,
+   "sma200": 3568.98,
+   "vol_ratio": 6.48,
+   "turnover_cr": 145.6,
+   "symbol": "SANSERA",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 213787.85,
+   "signal_id": "trend_breakout_swing|SANSERA|2026-12-30",
+   "news": [],
+   "news_risk": false,
+   "news_status": "fetch failed: not well-formed (invalid token): line 1, column 252",
+   "event_flags": [],
+   "ai_p": 0.409,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 1034.00 > SMA50 918.06 > SMA200 730.95",
+    "Healthy momentum: RSI 69",
+    "Broke previous 20-day high 1016.45 on volume 3.0x average",
+    "Beating NIFTY by 17.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 1034.00 > SMA50 918.06 > SMA200 730.95"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 69"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1016.45 on volume 3.0x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 17.0% over 3 months"
+    }
+   ],
+   "entry": 1034.0,
+   "stop": 982.07,
+   "target": 1111.9,
+   "atr": 25.97,
+   "rsi": 68.9,
+   "sma50": 918.06,
+   "sma200": 730.95,
+   "vol_ratio": 3.05,
+   "turnover_cr": 195.1,
+   "symbol": "SONACOMS",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 1840397.25,
+   "signal_id": "trend_breakout_swing|SONACOMS|2026-12-30",
+   "news": [
+    {
+     "title": "Sona BLW Precision Forgings Share Price - Live NSE: SONACOMS Stock Price & Chart - Upstox",
+     "link": "https://news.google.com/rss/articles/CBMickFVX3lxTFBWMUROV1NvMmV6eTB2VXQ4aUp4UzByM1hDZDBqWW9QM0VFeTlQMjBrV2Q3Nm5aN0F1b3RveTd3OEtrRl8wMGgtSHdpQ3JhSjl0aFJlcUNHbzFkQ3A2d2U5VkoyV181V3JiVDF2UXNLc3drUQ?oc=5",
+     "published_utc": "2026-12-30T00:35:30+00:00",
+     "source": "Upstox",
+     "query": "SONACOMS NSE share",
+     "id": "96b180d0cc5b",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Sona BLW (NSE:SONACOMS) Approves Rs 1,489 Mn Reducer Gear Capex - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPWmJYZ0NlcHBzS3RNT2poYzdvQjlUcDUxNWJHb1BLVmw1aExXVzdCOFA0T294TGZrVDRENnVBZnRfZUx4STV3azEyTlZHY0Z0UTFLcGkwcERoSjY0M3Q4MWhwRDVNUVlRcGhlNHExa3F1OG9CcjNKS0c3MzBLRkhQMmhOTEI2bkl3dmZYZGJzSzhaZEhkS2lfWm0xeDRRWTJrLWRqLVpOMG5oQ0UzcTlJQVk1S0NlSEZ1TmRMWjhTOVBIR2FYZFFYbFJLa1kxeFVY?oc=5",
+     "published_utc": "2026-12-28T06:04:00+00:00",
+     "source": "Kalkine India",
+     "query": "SONACOMS NSE share",
+     "id": "1b9688be84b4",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Sona BLW Precision (NSE:SONACOMS): What Does Its Postal Ballot Notice Dispatch Mean? - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMixgFBVV95cUxOWENwMnF5LUUwc1pRcV9yNjY5bXQ5MVRMWXU4UW1aOGMxSUdEX2h1OTkzd0tQT2Nyb3Q1XzBvVHpzWVhLOWt1N3ZqYV9lcDhhRmFSVVRSVXVsVms1aUVIX0dtMjhoSHhPWERFUGU2OHhtSjZMUVRjZFpQcHEzNXR6WFNGV3Nld1pyZ0NORC1tc0puOWNqNXVPNzk1akRPVThROEwwN2VNaDQ3dFlsVlBmMFNsSDdxNEN0TVN1WWN2YTVfWEpiTEE?oc=5",
+     "published_utc": "2026-12-29T05:50:00+00:00",
+     "source": "Kalkine India",
+     "query": "SONACOMS NSE share",
+     "id": "3df0f1e7eb2c",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.376,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 1618.60 > SMA50 1311.06 > SMA200 1105.27",
+    "Broke previous 20-day high 1598.00 on volume 2.0x average",
+    "Beating NIFTY by 10.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 1618.60 > SMA50 1311.06 > SMA200 1105.27"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1598.00 on volume 2.0x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 10.2% over 3 months"
+    }
+   ],
+   "entry": 1618.6,
+   "stop": 1492.11,
+   "target": 1808.33,
+   "atr": 63.24,
+   "rsi": 74.1,
+   "sma50": 1311.06,
+   "sma200": 1105.27,
+   "vol_ratio": 2.02,
+   "turnover_cr": 135.9,
+   "symbol": "AEGISLOG",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Oil Gas & Consumable Fuels",
+   "vol20": 868034.5,
+   "signal_id": "trend_breakout_swing|AEGISLOG|2026-12-30",
+   "news": [
+    {
+     "title": "Aegis Logistics Ltd. 52 Week High Streak: Key Takeaways - Univest",
+     "link": "https://news.google.com/rss/articles/CBMikwFBVV95cUxNNGFhenhNcnZpM2lkWWZRZzdTWkdzbkYtNVVCZy1PWXBlWEpqaFlWOVh3NV9wYUhCR3pqbzJFdlVNckxPaUxBcXBLcEUwMGVERGJmV211ZWtyek9UbE1PN1lfNUxwR2ZnandCYnlqZ3p1d3pwYkpLT2QyZzBZMFdaX0Jjb0hWa1FMckkydGZWdUtRMVE?oc=5",
+     "published_utc": "2026-12-28T08:55:00+00:00",
+     "source": "Univest",
+     "query": "AEGISLOG NSE share",
+     "id": "11a4308ef070",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.447,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -7,
+   "why": [
+    "Downtrend: close 74.60 < SMA50 78.97 < SMA200 87.32",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 31",
+    "Broke previous 20-day low 74.97 on volume 1.8x average",
+    "Lagging NIFTY by 13.7% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 74.60 < SMA50 78.97 < SMA200 87.32"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 31"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 74.97 on volume 1.8x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 13.7% over 3 months"
+    }
+   ],
+   "entry": 74.6,
+   "stop": 70.3,
+   "target": 81.06,
+   "atr": 2.15,
+   "rsi": 31.4,
+   "sma50": 78.97,
+   "sma200": 87.32,
+   "vol_ratio": 1.84,
+   "turnover_cr": 81.1,
+   "symbol": "IRFC",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 9947795.55,
+   "signal_id": "trend_breakout_swing|IRFC|2026-12-30",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.383,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 3034.60 < SMA50 3305.82 < SMA200 3960.90",
+    "Weak momentum: RSI 35",
+    "Broke previous 20-day low 3082.00 on volume 2.6x average",
+    "Lagging NIFTY by 31.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 3034.60 < SMA50 3305.82 < SMA200 3960.90"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 3082.00 on volume 2.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 31.0% over 3 months"
+    }
+   ],
+   "entry": 3034.6,
+   "stop": 2868.57,
+   "target": 3283.65,
+   "atr": 83.02,
+   "rsi": 34.5,
+   "sma50": 3305.82,
+   "sma200": 3960.9,
+   "vol_ratio": 2.59,
+   "turnover_cr": 38.4,
+   "symbol": "AIAENG",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 112660.7,
+   "signal_id": "trend_breakout_swing|AIAENG|2026-12-30",
+   "news": [
+    {
+     "title": "AIA Engineering Share Price, Stock Price Today - NSE/BSE Live - NDTV Profit",
+     "link": "https://news.google.com/rss/articles/CBMiY0FVX3lxTE45TEUybkNhUkhJT0VtRklFXy1ZcEFrRF9wb2cwemkzVEZOZVR1ZDJ1NEhJWVBUUUFjb0wzU3p1Rnh1UDkxcXRvWm1BOWJkWjctd0lIU21vZTFLeTJhOGZDa2VVSQ?oc=5",
+     "published_utc": "2026-12-29T02:07:41+00:00",
+     "source": "NDTV Profit",
+     "query": "AIAENG NSE share",
+     "id": "210875369d6d",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "AIA Engineering 52 Week Low Streak: Key Levels and Context - Univest",
+     "link": "https://news.google.com/rss/articles/CBMikgFBVV95cUxQTTlrODk4UGE5VGZ2d2dhay1jcTNNMi1OaXl6U2YyWFpTczVVUENxSC1EbDRhNk9feXdVTnRDSldTWTEtVDRtTkN2NXZpbFJPeFdGU2hCRHpRc3pHRWRkMFdSNkYyZk9BU1kwREJMR3hUdzZjNzctSVlRVGZITmFfLTREOVZRZlJ4UFNrbkdUOTR4UQ?oc=5",
+     "published_utc": "2026-12-28T04:38:00+00:00",
+     "source": "Univest",
+     "query": "AIAENG NSE share",
+     "id": "7632cd2fb635",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.318,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 1204.00 < SMA50 1353.42 < SMA200 1391.54",
+    "Weak momentum: RSI 31",
+    "Broke previous 20-day low 1215.90 on volume 1.6x average",
+    "Lagging NIFTY by 18.4% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1204.00 < SMA50 1353.42 < SMA200 1391.54"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 31"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 1215.90 on volume 1.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 18.4% over 3 months"
+    }
+   ],
+   "entry": 1204.0,
+   "stop": 1104.4,
+   "target": 1353.4,
+   "atr": 49.8,
+   "rsi": 31.2,
+   "sma50": 1353.42,
+   "sma200": 1391.54,
+   "vol_ratio": 1.57,
+   "turnover_cr": 271.9,
+   "symbol": "ADANIENSOL",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Power",
+   "vol20": 2220848.7,
+   "signal_id": "trend_breakout_swing|ADANIENSOL|2026-12-30",
+   "news": [],
+   "news_risk": false,
+   "news_status": "fetch failed: not well-formed (invalid token): line 1, column 252",
+   "ai_p": 0.431,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 2419.90 < SMA50 2495.26 < SMA200 2515.37",
+    "Weak momentum: RSI 36",
+    "Broke previous 20-day low 2436.80 on volume 2.1x average",
+    "Lagging NIFTY by 9.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 2419.90 < SMA50 2495.26 < SMA200 2515.37"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 36"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 2436.80 on volume 2.1x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 9.1% over 3 months"
+    }
+   ],
+   "entry": 2419.9,
+   "stop": 2308.58,
+   "target": 2586.88,
+   "atr": 55.66,
+   "rsi": 35.8,
+   "sma50": 2495.26,
+   "sma200": 2515.37,
+   "vol_ratio": 2.09,
+   "turnover_cr": 181.8,
+   "symbol": "ASIANPAINT",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Consumer Durables",
+   "vol20": 673845.35,
+   "signal_id": "trend_breakout_swing|ASIANPAINT|2026-12-30",
+   "news": [
+    {
+     "title": "Asian Paints Share Price, Stock Price Today - NSE/BSE Live - NDTV Profit",
+     "link": "https://news.google.com/rss/articles/CBMifkFVX3lxTE9YcXhpV3llZ1NETjhqT3BZcjJ3M2puNGx2S1k5ejZOZkxvZU40VXVHLXpxM1Z0WDM1bl9XYzd3NldnbUxscXlTQVhSb21XUzRtLTFvdlR4blJqeVIyb2pLZFotRlZwX3NhWjBKOUlZcUtyaktwbGhPSVJQczI5UQ?oc=5",
+     "published_utc": "2026-12-28T08:00:00+00:00",
+     "source": "NDTV Profit",
+     "query": "ASIANPAINT NSE share",
+     "id": "11f16d8769f7",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.347,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 1770.00 < SMA50 1803.97 < SMA200 1920.91",
+    "Weak momentum: RSI 40",
+    "Broke previous 20-day low 1772.60 on volume 2.6x average",
+    "Lagging NIFTY by 20.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1770.00 < SMA50 1803.97 < SMA200 1920.91"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 40"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 1772.60 on volume 2.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 20.2% over 3 months"
+    }
+   ],
+   "entry": 1770.0,
+   "stop": 1664.13,
+   "target": 1928.81,
+   "atr": 52.94,
+   "rsi": 40.2,
+   "sma50": 1803.97,
+   "sma200": 1920.91,
+   "vol_ratio": 2.57,
+   "turnover_cr": 320.5,
+   "symbol": "BHARATFORG",
+   "bar": "2026-12-30",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 1531389.05,
+   "signal_id": "trend_breakout_swing|BHARATFORG|2026-12-30",
+   "news": [
+    {
+     "title": "Bharat Forge Share Price - Live NSE: BHARATFORG Stock Price & Chart - Upstox",
+     "link": "https://news.google.com/rss/articles/CBMiZkFVX3lxTFBrNnZuOUVCemktTFVfdGxELTFJa0FTd3R6OTl1TDBxMXl4cVdSbU8xRnA5aDdINXp0LWJUMHA1NWhWUUNXQVFUeGdmeVJOaVFILVpzYlZjeVRaOUVMZzhISGFlaGhCZw?oc=5",
+     "published_utc": "2026-12-29T07:10:26+00:00",
+     "source": "Upstox",
+     "query": "BHARATFORG NSE share",
+     "id": "734448d3bb6a",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bharat Forge Limited (NSE:BHARATFORG) Makes EUR 5 Million Investment in German Subsidiary BFGH - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMi8AFBVV95cUxPVE9nRHlfVVVpb1dSTklXMF9TOTVjYzdQdmUyUmpGWUtmLVZHNnhWczh4UW1YdWZvZFBsMy1HSFFWOE9SUHNCdnF1dWtJZEVadW9JNzZueWI1UGNKbE9rRHVwSWhrTlRROHY4aVFzdGZyQUI4QjlBNkRnOVlSUlgtNVBVUXNOanJkV2FxODVkM0hncklKUlQzbXQyNmQxOC0xNkFJS1k1aldUT0pLNlZHd3VOUjlHT1Y4TWhXMGZZNVdzNnE5OGo2MHBkOHF3aUlBVmViNlk5Nzl4ZmRiTE9xVmJTbUl2T0xfTTAySWpVU3g?oc=5",
+     "published_utc": "2026-12-29T08:36:00+00:00",
+     "source": "Kalkine India",
+     "query": "BHARATFORG NSE share",
+     "id": "82a8cd23148b",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bharat Forge Limited (NSE:BHARATFORG) Invests USD 25 Million in Bharat Forge America Inc. - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMi4gFBVV95cUxOUDdiTldSN3AyYTYzczEycUh0ZEowdVVhc1ctSDNZUFZ1QkRaSXAyRENWZEJpUkZMZTgyRERCb05UWEZ2OVpud0FvY05YSUFiNTUwRURMejN2dnhDNEluaXpKUWtxQlNESTZjMGtxaHUzb2VGckxFaEJSZFpFcjBWZFduc21oSW5PQXIzTFFjNWJvMm53RmxaNHdDM3c5MldNeFlJYkQ2LTEwOU5IamEwQVpBbDZTWlktenU2b1cxT053dHpGMExjdVp6TlZxeWtsMzBXSXZFdFd6VXVqZ3AyRUx3?oc=5",
+     "published_utc": "2026-12-29T08:36:00+00:00",
+     "source": "Kalkine India",
+     "query": "BHARATFORG NSE share",
+     "id": "dae7faba6bd0",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Bharat Forge BHARATFORG Invests Rs 499.60 Million in BFGH - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiyAFBVV95cUxQZVhhNUNtcGd0and1TWppY0pPeU9sLUVycjl3QkpDeXZrcm5kNm1lVnlNei1pX09ySVhqcDhmSlZzYy05YS01TFo3blhIR2FKYzJRZUdwRDI4WDhwQmJZeUhSSlpXbTBZQUJBV1dQOHB1emhIeTY1bjVSTDNDWmwxOVdVSG5lckNuS21Rb3QxcldFcGJpSkJsVGk4OUc2cTc3TU9DMnpwMzBlXzlqRmh0NDZuMXk0SlYxd3BHNmhJTVBPeDB1UWhxag?oc=5",
+     "published_utc": "2026-12-28T11:42:00+00:00",
+     "source": "Kalkine India",
+     "query": "BHARATFORG NSE share",
+     "id": "fc9613ba2fe5",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.361,
+   "ai_view": "DISAGREES"
+  }
+ ],
+ "blocked": [
+  {
+   "symbol": "CPPLUS",
+   "score": 6,
+   "reason": "news-risk word in a headline from the last 3 days; check before acting",
+   "why": [
+    "Uptrend: close 4720.50 > SMA50 4183.15 > SMA200 3357.72",
+    "Healthy momentum: RSI 66",
+    "Broke previous 20-day high 4681.80 on volume 8.7x average",
+    "Beating NIFTY by 19.6% over 3 months"
+   ],
+   "entry": 4720.5,
+   "ai_p": 0.417,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "scanned": 460,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "BAJFINANCE: duplicate order blocked",
+   "SANSERA: duplicate order blocked",
+   "SONACOMS: duplicate order blocked",
+   "AEGISLOG: duplicate order blocked"
+  ],
+  "US-SWING": [
+   "Nothing to do: no fills, no exits, no new entries."
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-FNO-OPT": [
+   "No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."
+  ],
+  "IN-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "BRENT": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ],
+  "WTI": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ],
+  "NATGAS": [
+   "non-positive price",
+   "high/low/close inconsistent",
+   "price jump > 25% on 2026-01-29 (corporate action or bad tick?)"
+  ],
+  "GOLD": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ],
+  "SILVER": [
+   "non-positive price",
+   "high/low/close inconsistent",
+   "price jump > 25% on 2026-01-30 (corporate action or bad tick?)"
+  ],
+  "COPPER": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ],
+  "US2Y": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "^STOXX50E",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AADHARHFC": "20-day turnover 8.0 (x1e7) below 10",
+  "AIIL": "20-day turnover 5.8 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.3 (x1e7) below 10",
+  "BHARATCOAL": "price 27.38 below minimum 50",
+  "CIEINDIA": "20-day turnover 9.4 (x1e7) below 10",
+  "CENTRALBK": "price 31.39 below minimum 50",
+  "GALLANTT": "20-day turnover 5.9 (x1e7) below 10",
+  "HONAUT": "20-day turnover 9.2 (x1e7) below 10",
+  "IFCI": "price 46.29 below minimum 50",
+  "IRB": "price 14.36 below minimum 50",
+  "INDIACEM": "20-day turnover 9.9 (x1e7) below 10",
+  "IOB": "price 27.05 below minimum 50",
+  "INOXWIND": "price 46.46 below minimum 50",
+  "JPPOWER": "price 10.28 below minimum 50",
+  "KSB": "20-day turnover 5.4 (x1e7) below 10",
+  "MMTC": "price 49.38 below minimum 50",
+  "MSUMI": "price 40.87 below minimum 50",
+  "NSLNISP": "price 33.55 below minimum 50",
+  "NTPCGREEN": "20-day turnover 9.7 (x1e7) below 10",
+  "NAVA": "20-day turnover 8.3 (x1e7) below 10",
+  "NUVOCO": "20-day turnover 6.5 (x1e7) below 10",
+  "OLAELEC": "price 27.24 below minimum 50",
+  "RITES": "20-day turnover 7.6 (x1e7) below 10",
+  "RPOWER": "price 14.20 below minimum 50",
+  "SAGILITY": "price 39.51 below minimum 50",
+  "SARDAEN": "20-day turnover 6.8 (x1e7) below 10",
+  "SUZLON": "price 30.48 below minimum 50",
+  "TBOTEK": "20-day turnover 9.5 (x1e7) below 10",
+  "TTML": "price 27.07 below minimum 50",
+  "NIACL": "20-day turnover 7.6 (x1e7) below 10",
+  "TRIDENT": "price 23.77 below minimum 50",
+  "UCOBANK": "price 21.64 below minimum 50",
+  "UTIAMC": "20-day turnover 5.0 (x1e7) below 10",
+  "VISL": "price 19.67 below minimum 50",
+  "VOGL": "price 23.00 below minimum 50",
+  "VEDPOWER": "price 32.37 below minimum 50",
+  "IDEA": "price 9.97 below minimum 50",
+  "YESBANK": "price 22.02 below minimum 50",
+  "ZYDUSWELL": "20-day turnover 6.0 (x1e7) below 10"
+ }
+}

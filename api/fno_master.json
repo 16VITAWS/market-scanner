@@ -1,0 +1,1 @@
+{"generated_at":"2027-01-02T16:11:07+05:30","engine_version":"2.9.0","mode":"PAPER","available":false,"reason":"NSE F&O lot list not available this run (UNAVAILABLE: parse error lot list has no SYMBOL header)","as_of":"2027-01-01","stocks":[],"sources":{"lot_list":"UNAVAILABLE: parse error lot list has no SYMBOL header"}}

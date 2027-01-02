@@ -1,0 +1,604 @@
+{
+ "engine_version": "2.9.0",
+ "run_at": "2026-12-17T03:22:28+05:30",
+ "data_date": "2026-12-16",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25666.7,
+  "date": "2026-12-16",
+  "sma50": 24382.88,
+  "sma200": 24011.42,
+  "rsi": 56.0,
+  "vol20_annualised_pct": 16.3,
+  "high_vol": false,
+  "ret3m": 0.09695660880578671,
+  "support": [
+   24265.95,
+   25079.6,
+   25524.32
+  ],
+  "resistance": [
+   26095.07
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2026-12-17T03:13:16+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 3125.20 > SMA50 2574.13 > SMA200 2342.27",
+    "Broke previous 20-day high 3103.00 on volume 2.3x average",
+    "Beating NIFTY by 19.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 3125.20 > SMA50 2574.13 > SMA200 2342.27"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 3103.00 on volume 2.3x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 19.5% over 3 months"
+    }
+   ],
+   "entry": 3125.2,
+   "stop": 2936.74,
+   "target": 3407.89,
+   "atr": 94.23,
+   "rsi": 72.0,
+   "sma50": 2574.13,
+   "sma200": 2342.27,
+   "vol_ratio": 2.3,
+   "turnover_cr": 244.7,
+   "symbol": "GLENMARK",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Healthcare",
+   "vol20": 766376.05,
+   "signal_id": "trend_breakout_swing|GLENMARK|2026-12-16",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.409,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 2130.80 > SMA50 1713.28 > SMA200 1373.07",
+    "Overbought: RSI 77 (no points; do not chase)",
+    "Broke previous 20-day high 2070.00 on volume 4.3x average",
+    "Beating NIFTY by 6.4% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 2130.80 > SMA50 1713.28 > SMA200 1373.07"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 2070.00 on volume 4.3x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 6.4% over 3 months"
+    }
+   ],
+   "entry": 2130.8,
+   "stop": 1984.13,
+   "target": 2350.8,
+   "atr": 73.33,
+   "rsi": 76.9,
+   "sma50": 1713.28,
+   "sma200": 1373.07,
+   "vol_ratio": 4.29,
+   "turnover_cr": 45.3,
+   "symbol": "RUBICON",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Healthcare",
+   "vol20": 196698.75,
+   "signal_id": "trend_breakout_swing|RUBICON|2026-12-16",
+   "news": [
+    {
+     "title": "Market News: Share Market Today, NIFTY, BSE/NSE LIVE, Sensex Today, Latest Share Market News Live Updates - Livemint",
+     "link": "https://news.google.com/rss/articles/CBMiRkFVX3lxTFA2eURra0RNN0hZR0ZxYmMxV00ycGZkVS14M1JaTGFnc2lGeVdLS3NUaDQ0Q0pKSkpLbDcwMUhQN1lwcHJNbmc?oc=5",
+     "published_utc": "2026-12-14T08:00:00+00:00",
+     "source": "Livemint",
+     "query": "RUBICON NSE share",
+     "id": "a4cc553f3a7a",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Stocks to Watch Today: Rubicon Research, HDFC Life, Prestige Estates, Paras Healthcare, Concord Biotech,... - Moneycontrol.com",
+     "link": "https://news.google.com/rss/articles/CBMixAJBVV95cUxQQ1I2SFhzTnJsSkhEVnJnVG5fSmFwbGFRMU41VkZQTHprQVpmYlNRMlpGM1BkWEFtOTNUaVFtTW5GbGNwa1hoWW5EbVJKbzg5bi1FWmNYQzU0LVlKM3hmN05INUc4VlN5aDFrSTdlako5eHM2RVgwcERLYUU0dWhVVW1NcFRqcXZJMVhRcGdmcHRncTYzZGpfWkt5cXR1UlRNYURxQ2VndXo4N0dzNkE0QWRVdklySXRRLTBBM3Z2YnMydmtETG1DT3FkRW9zekpnVUFEVnZEbWZqR1hQUWY4RWlGTHZNTVVYak0zUDA3enZ2NmhSLVpnOVo1TGVEeVN0RWdWZWEydmUzWE5ULXg3ZWhYMDZCVC1EdlRGZ19lbkJFRElPVE1zZExlc216c3lSeWlXRWZJVFFaY1VLSnZQSk5NYXnSAcoCQVVfeXFMT2ZjOGt3MjExV2paMzl0NW1nNTQybDlLdWtfQllKQ0U3WUVJaENyVzhBOU1WbUdFSGlnZVpqNUdhMXJSSlBONHd2RmZ4Yk8xUi1yLTJyVEd6dG9wMmtLWF92UVdCVk1LNUUySTFxdkJiXzdCQU1XMDRVemhjZVBCcC1PaTVsVlBPWFNBVU9WXy1qVUdVcFRiQl81Qm5ob0c3QmFRM1lPRDhjNFdCbUE4djNEbGtMakhySzBpOUZubGZ5dm5NNlJTcGZVaUZwTE90cWpsUFdaX2NwOGlDa1NPaE1nLTlzLVFzWmZEOHI1NmxNbGZTclM5Z1VNU3JCeGxkcEQwV1ZueXRIc20temdJY0x0OU9ta3VNOUlNMzlCM1pWcVFTY01pN3hodEhLbEhoNnB4TG5SZ1lMVW52SE5wdHBrSjJWTDB1YnVR?oc=5",
+     "published_utc": "2026-12-14T01:58:27+00:00",
+     "source": "Moneycontrol.com",
+     "query": "RUBICON NSE share",
+     "id": "dd12644b7074",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.391,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 399.80 < SMA50 431.72 < SMA200 469.72",
+    "Weak momentum: RSI 33",
+    "Broke previous 20-day low 405.35 on volume 1.8x average",
+    "Lagging NIFTY by 22.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 399.80 < SMA50 431.72 < SMA200 469.72"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 33"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 405.35 on volume 1.8x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 22.2% over 3 months"
+    }
+   ],
+   "entry": 399.8,
+   "stop": 377.92,
+   "target": 432.62,
+   "atr": 10.94,
+   "rsi": 33.4,
+   "sma50": 431.72,
+   "sma200": 469.72,
+   "vol_ratio": 1.77,
+   "turnover_cr": 13.6,
+   "symbol": "AADHARHFC",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 322082.4,
+   "signal_id": "trend_breakout_swing|AADHARHFC|2026-12-16",
+   "news": [
+    {
+     "title": "AADHAR HOUSING FINANCE LTD. Stock/Share price , NSE/BSE Forecast News and Live Quotes - Equitymaster",
+     "link": "https://news.google.com/rss/articles/CBMi7wFBVV95cUxOc0pQTmpoMW1rVVJFd3pucE8yc0dBZmZROXozX1lhWURaM2wxbG53Y1JiQjVxdDM1cTNCT3ZwRTcwVEZmTUlMS0p5WVVGcDlFVkpIOUlyeU9nLVZGTTdpVF9sTFhwVHNRMEV3a3lKeWJkdVF4V2tTN2FRcTgzbDZrem9qeFRhY3JLWXBPNEpacVMtUjd0WGxFVndVSy1uMURLVExjWVVKcHA5aXlDTzFFb0NzalBJVExKcWk4eklJRjFDZ2hORnJtS1BUVFVMQy1DaWI5UThCU2QwQ3h0SFExbUNQUnB3YVd2dUNkY3MzOA?oc=5",
+     "published_utc": "2026-12-15T18:34:44+00:00",
+     "source": "Equitymaster",
+     "query": "AADHARHFC NSE share",
+     "id": "2a47df8c8586",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.361,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 351.00 < SMA50 370.21 < SMA200 413.68",
+    "Weak momentum: RSI 33",
+    "Broke previous 20-day low 357.60 on volume 1.6x average",
+    "Lagging NIFTY by 20.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 351.00 < SMA50 370.21 < SMA200 413.68"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 33"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 357.60 on volume 1.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 20.1% over 3 months"
+    }
+   ],
+   "entry": 351.0,
+   "stop": 331.83,
+   "target": 379.75,
+   "atr": 9.58,
+   "rsi": 33.3,
+   "sma50": 370.21,
+   "sma200": 413.68,
+   "vol_ratio": 1.58,
+   "turnover_cr": 94.1,
+   "symbol": "AMBUJACEM",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Construction Materials",
+   "vol20": 2422715.0,
+   "signal_id": "trend_breakout_swing|AMBUJACEM|2026-12-16",
+   "news": [
+    {
+     "title": "BHEL Share Price - Upstox",
+     "link": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE82NlR3TGFGUVl3bXBURmlHaklBdDhROTVtQS1lRU5fem1qWmw2LXNPVzlOXzFLdEM2MlFUUlFqTElBOHlOd3dRWllfV2FRUVF5Y0RRS3dn?oc=5",
+     "published_utc": "2026-12-15T20:43:52+00:00",
+     "source": "Upstox",
+     "query": "AMBUJACEM NSE share",
+     "id": "1999e6baa60b",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.383,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 151.06 < SMA50 163.13 < SMA200 177.69",
+    "Weak momentum: RSI 33",
+    "Broke previous 20-day low 153.50 on volume 1.9x average",
+    "Lagging NIFTY by 24.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 151.06 < SMA50 163.13 < SMA200 177.69"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 33"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 153.50 on volume 1.9x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 24.1% over 3 months"
+    }
+   ],
+   "entry": 151.06,
+   "stop": 140.29,
+   "target": 167.22,
+   "atr": 5.39,
+   "rsi": 33.4,
+   "sma50": 163.13,
+   "sma200": 177.69,
+   "vol_ratio": 1.87,
+   "turnover_cr": 140.0,
+   "symbol": "BANDHANBNK",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 8184001.05,
+   "signal_id": "trend_breakout_swing|BANDHANBNK|2026-12-16",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.433,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 775.10 < SMA50 857.10 < SMA200 947.18",
+    "Weak momentum: RSI 32",
+    "Broke previous 20-day low 782.25 on volume 1.5x average",
+    "Lagging NIFTY by 30.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 775.10 < SMA50 857.10 < SMA200 947.18"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 32"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 782.25 on volume 1.5x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 30.1% over 3 months"
+    }
+   ],
+   "entry": 775.1,
+   "stop": 726.54,
+   "target": 847.95,
+   "atr": 24.28,
+   "rsi": 32.4,
+   "sma50": 857.1,
+   "sma200": 947.18,
+   "vol_ratio": 1.54,
+   "turnover_cr": 91.6,
+   "symbol": "PREMIERENE",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Capital Goods",
+   "vol20": 1130960.4,
+   "signal_id": "trend_breakout_swing|PREMIERENE|2026-12-16",
+   "news": [
+    {
+     "title": "Premier Energies (NSE:PREMIERENE) Forms Strategic Alliance with Heliene Inc USA: Key Details and Investor Insights - Kalkine Media",
+     "link": "https://news.google.com/rss/articles/CBMi7gFBVV95cUxPMUNxejMwYllVMFVXTHVJY0hZTDBnS3p2MU9RMzUwTEpKbS1zbGFMTk5VeDFDRHRyendyanlsbHpsOFRtQ1dfeUNPYlNNYTZRdXJzVFJRRjd5OWJnYXIzcnNqa004YjJYQzFGLUdWODlqbWUycEo2aWUxSi1ieGFKTGh6bzhxU1g3WW1ZenhBaXFxZWhSaGR5WFhmRkZuTVNVZ2kxWHU1Z0NaZlZ0V1BQc2NwTzk0dDQxSm1yTHlJQ2hBRkl2NkJwdUhmVnA1Y0k0b1dhYUEtckF3ZUNVemtmN0NSVl9JYlUzOU5RMklR?oc=5",
+     "published_utc": "2026-12-16T04:21:00+00:00",
+     "source": "Kalkine Media",
+     "query": "PREMIERENE NSE share",
+     "id": "0093596e7d79",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.392,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 226.78 < SMA50 244.65 < SMA200 360.39",
+    "Weak momentum: RSI 35",
+    "Broke previous 20-day low 229.00 on volume 1.6x average",
+    "Lagging NIFTY by 22.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 226.78 < SMA50 244.65 < SMA200 360.39"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 229.00 on volume 1.6x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 22.0% over 3 months"
+    }
+   ],
+   "entry": 226.78,
+   "stop": 213.74,
+   "target": 246.34,
+   "atr": 6.52,
+   "rsi": 34.6,
+   "sma50": 244.65,
+   "sma200": 360.39,
+   "vol_ratio": 1.62,
+   "turnover_cr": 242.7,
+   "symbol": "VEDL",
+   "bar": "2026-12-16",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Metals & Mining",
+   "vol20": 9811016.0,
+   "signal_id": "trend_breakout_swing|VEDL|2026-12-16",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.4,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "blocked": [
+  {
+   "symbol": "SUNPHARMA",
+   "score": 5,
+   "reason": "news-risk word in a headline from the last 3 days; check before acting",
+   "why": [
+    "Uptrend: close 2084.30 > SMA50 1845.95 > SMA200 1840.08",
+    "Broke previous 20-day high 2047.90 on volume 2.1x average",
+    "Beating NIFTY by 3.6% over 3 months"
+   ],
+   "entry": 2084.3,
+   "ai_p": 0.373,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "scanned": 468,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "Queued EXIT NYKAA at next open - time exit (20 bars)",
+   "Queued EXIT PWL at next open - time exit (20 bars)",
+   "Risk engine REJECTED GLENMARK: maximum open positions reached",
+   "Risk engine REJECTED RUBICON: maximum open positions reached"
+  ],
+  "US-SWING": [
+   "Nothing to do: no fills, no exits, no new entries."
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-FNO-OPT": [
+   "No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."
+  ],
+  "IN-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "ACN": [
+   "high/low/close inconsistent"
+  ],
+  "DE": [
+   "high/low/close inconsistent"
+  ],
+  "TJX": [
+   "high/low/close inconsistent"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AIIL": "20-day turnover 3.9 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.8 (x1e7) below 10",
+  "BHARATCOAL": "price 29.28 below minimum 50",
+  "CENTRALBK": "price 32.76 below minimum 50",
+  "CLEAN": "20-day turnover 9.8 (x1e7) below 10",
+  "HONAUT": "20-day turnover 7.9 (x1e7) below 10",
+  "IRB": "price 15.99 below minimum 50",
+  "IOB": "price 29.71 below minimum 50",
+  "INOXWIND": "price 49.36 below minimum 50",
+  "JPPOWER": "price 12.04 below minimum 50",
+  "KSB": "20-day turnover 8.3 (x1e7) below 10",
+  "KIRLOSBROS": "20-day turnover 6.7 (x1e7) below 10",
+  "MMTC": "20-day turnover 9.8 (x1e7) below 10",
+  "MSUMI": "price 42.51 below minimum 50",
+  "NSLNISP": "price 35.42 below minimum 50",
+  "OLAELEC": "price 30.66 below minimum 50",
+  "RITES": "20-day turnover 8.7 (x1e7) below 10",
+  "RPOWER": "price 15.96 below minimum 50",
+  "SAGILITY": "price 43.88 below minimum 50",
+  "SUZLON": "price 33.75 below minimum 50",
+  "TTML": "price 31.53 below minimum 50",
+  "NIACL": "20-day turnover 8.7 (x1e7) below 10",
+  "TRIDENT": "price 25.62 below minimum 50",
+  "UCOBANK": "price 23.35 below minimum 50",
+  "UTIAMC": "20-day turnover 5.2 (x1e7) below 10",
+  "VISL": "price 22.89 below minimum 50",
+  "VOGL": "price 29.05 below minimum 50",
+  "VEDPOWER": "price 34.37 below minimum 50",
+  "IDEA": "price 11.21 below minimum 50",
+  "YESBANK": "price 17.73 below minimum 50",
+  "ZYDUSWELL": "20-day turnover 6.1 (x1e7) below 10"
+ }
+}

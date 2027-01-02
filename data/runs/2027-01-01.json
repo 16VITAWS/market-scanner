@@ -1,0 +1,820 @@
+{
+ "engine_version": "2.9.0",
+ "run_at": "2027-01-02T16:22:48+05:30",
+ "data_date": "2027-01-01",
+ "mode": "PAPER",
+ "data_status": "OK",
+ "regime": {
+  "state": "BULL",
+  "text": "Index above its 200-day average and 50-day above 200-day: uptrend. New buys allowed.",
+  "close": 25275.5,
+  "date": "2027-01-01",
+  "sma50": 24985.38,
+  "sma200": 24038.45,
+  "rsi": 47.2,
+  "vol20_annualised_pct": 9.3,
+  "high_vol": false,
+  "ret3m": 0.11266412821109384,
+  "support": [
+   24025.65,
+   24265.95,
+   25108.58
+  ],
+  "resistance": [
+   25460.33,
+   26083.85
+  ],
+  "rule": "BULL: close>SMA200 and SMA50>SMA200; BEAR: both below; else SIDEWAYS",
+  "computed_at": "2027-01-02T16:10:29+05:30"
+ },
+ "buys": [
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 1681.10 > SMA50 1544.54 > SMA200 1511.38",
+    "Healthy momentum: RSI 62",
+    "Broke previous 20-day high 1654.00 on volume 7.5x average",
+    "Beating NIFTY by 0.7% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 1681.10 > SMA50 1544.54 > SMA200 1511.38"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 62"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 1654.00 on volume 7.5x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 0.7% over 3 months"
+    }
+   ],
+   "entry": 1681.1,
+   "stop": 1545.42,
+   "target": 1884.61,
+   "atr": 67.84,
+   "rsi": 62.2,
+   "sma50": 1544.54,
+   "sma200": 1511.38,
+   "vol_ratio": 7.47,
+   "turnover_cr": 91.0,
+   "symbol": "AFFLE",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Information Technology",
+   "vol20": 420493.05,
+   "signal_id": "trend_breakout_swing|AFFLE|2027-01-01",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.415,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 6,
+   "why": [
+    "Uptrend: close 939.15 > SMA50 785.15 > SMA200 658.71",
+    "Healthy momentum: RSI 67",
+    "Broke previous 20-day high 930.90 on volume 1.5x average",
+    "Beating NIFTY by 20.5% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 939.15 > SMA50 785.15 > SMA200 658.71"
+    },
+    {
+     "points": 1,
+     "rule": "Healthy momentum: RSI 67"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 930.90 on volume 1.5x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 20.5% over 3 months"
+    }
+   ],
+   "entry": 939.15,
+   "stop": 873.31,
+   "target": 1037.91,
+   "atr": 32.92,
+   "rsi": 67.0,
+   "sma50": 785.15,
+   "sma200": 658.71,
+   "vol_ratio": 1.5,
+   "turnover_cr": 81.7,
+   "symbol": "RKFORGE",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 881124.85,
+   "signal_id": "trend_breakout_swing|RKFORGE|2027-01-01",
+   "news": [
+    {
+     "title": "Ramkrishna Forgings RKFORGE JV Starts Wheel Plant Tamil Nadu - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMixAFBVV95cUxQeVI4ejROQ0JFZ2Q0dEJpd2djV3hGdFhQVHppYzc1WHZNYnBFTWd0UUtHMTgtdzBqYXBBazYzTkptaDlVMkdxdFg4ZHVqNmdwTFFrWUdfS1NsWWYzZW1rWFBUUU84enVETlBIQWFvM2pvRHNvdkE3X3Z6OTNjV1o3Z2hoakFmSnI1LWRROGY0cHRBNWtpdjRRUEkzTF9oMTI0YUtiU2k3bnIxZ09MZ25jODU1UU43M2N4Y2dfQkdrcm84OXBO?oc=5",
+     "published_utc": "2027-01-01T05:30:00+00:00",
+     "source": "Kalkine India",
+     "query": "RKFORGE NSE share",
+     "id": "8baac0d6e249",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.414,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 8846.00 > SMA50 7936.85 > SMA200 7476.45",
+    "Broke previous 20-day high 8530.00 on volume 3.6x average",
+    "Beating NIFTY by 12.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 8846.00 > SMA50 7936.85 > SMA200 7476.45"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 8530.00 on volume 3.6x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 12.0% over 3 months"
+    }
+   ],
+   "entry": 8846.0,
+   "stop": 8466.26,
+   "target": 9415.61,
+   "atr": 189.87,
+   "rsi": 74.5,
+   "sma50": 7936.85,
+   "sma200": 7476.45,
+   "vol_ratio": 3.64,
+   "turnover_cr": 310.2,
+   "symbol": "EICHERMOT",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 329603.65,
+   "signal_id": "trend_breakout_swing|EICHERMOT|2027-01-01",
+   "news": [
+    {
+     "title": "EICHERMOT Share Price Today - Eicher Motors on NSE/BSE - scanx.trade",
+     "link": "https://news.google.com/rss/articles/CBMiWEFVX3lxTFBhSWhtZGlqcEFienFqeDRkbmtMbjJqb29JM3c3RjRxV1FrakR3VE5ucVdVM2dWX2JsVFFUX2E4aFpZZzRzLW53WGVNNkNyTGJCMVIyWjBtTy0?oc=5",
+     "published_utc": "2027-01-01T09:15:42+00:00",
+     "source": "scanx.trade",
+     "query": "EICHERMOT NSE share",
+     "id": "888ab0f023d3",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Eicher Motors EICHERMOT VECV December 2026 Sales Volume - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMivgFBVV95cUxOYXJKU2s0T2F6Q2NfbWc0Z2N2Uk1GaWpXRGtqNld5bF8xNW1ZM3E1VUVocjVpeGY0ZU5vNmxrd3JhOURZSDB6cG1TSmZ3VHJIXzNlb05UbmUyYUZ1ZnlpaXJkNkRudHk5RzU0MklRdGYyMW43Yk96WlhHRGZLaE9sbXdwU1NjNUdkang2RWRoNUNHc1oyOGRyMUxxTXlSRmxEWTBuaVZkNTg0MTdxZ2JoRktJMmN3OXA2WVhpcDVn?oc=5",
+     "published_utc": "2027-01-01T09:17:00+00:00",
+     "source": "Kalkine India",
+     "query": "EICHERMOT NSE share",
+     "id": "ea45403cc28b",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Eicher Motors' VECV Reports 15.3% Sales Growth in December 2026, Highlights Strong Commercial Vehicle Demand - Kalkine Media",
+     "link": "https://news.google.com/rss/articles/CBMi5gFBVV95cUxPT3pscFBKeFlvT28xNU1BelBwNmpSenozS0xZN20xUThrdVFlTTV1b3Z0V1FldElIYkM3aVh5YVBCUEZoS2ZmZlRiSHJFdTdMVGxqWlJaRk9DWjdfUXpPeXlNUUpfR1FLQlZKX0ZFbjhqMjdhZXN6S1hFUzVnTldOS0wxVGpOQW1WX0VYbjhYTWdYS00tZ1BvZkRrNjAtRHJpV3hESl96SEFmUmtGSERfcHdWNmlfMGZOM0hWVW1qelRsTFVBMmcyMXRMX1RjdUJCWjhUYW1fN0JfV0lKY2F5QWtxVTQ4Zw?oc=5",
+     "published_utc": "2027-01-01T09:17:00+00:00",
+     "source": "Kalkine Media",
+     "query": "EICHERMOT NSE share",
+     "id": "d978c7801e10",
+     "tags": [
+      "POSITIVE"
+     ],
+     "sentiment": "POSITIVE",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Royal Enfield December 2026 sales: record 1,51,474 units, up 46% - Business Upturn",
+     "link": "https://news.google.com/rss/articles/CBMi9AFBVV95cUxPTUJrV2IxWWtBTEo1T0Q4S3I4ck1jSFljOGpoV2VKT3JGbEE5VGlLUm5XVEVOV0stWjZWOGRLRWRvdDlSN29ZRFNmazZOOV9vc3JxbUNHUlpLcVVwMi1oZGZfUVVKOFhyUkV1MWxpQ0htQ3NIMGxrNGdVQS1udGZfTW9sdVNUTlNEVjZqZ3BJVDBpMF9HNHN3dkItR2pLOFdSU3dTTmpoRlV5dHF4ZmlHQ0NveVh0V1BBeHhtdVBSSXltYVkxODc0THdvOUZfS0MzbHRKd2NWREZPSTV6QnpHOUozM05vYjRQVWY0YTRiTzgydy1R?oc=5",
+     "published_utc": "2027-01-01T06:21:10+00:00",
+     "source": "Business Upturn",
+     "query": "EICHERMOT NSE share",
+     "id": "be758335a0ac",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.357,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "BUY",
+   "score": 5,
+   "why": [
+    "Uptrend: close 28100.00 > SMA50 21704.46 > SMA200 19514.86",
+    "Overbought: RSI 82 (no points; do not chase)",
+    "Broke previous 20-day high 27220.00 on volume 1.6x average",
+    "Beating NIFTY by 55.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": 2,
+     "rule": "Uptrend: close 28100.00 > SMA50 21704.46 > SMA200 19514.86"
+    },
+    {
+     "points": 2,
+     "rule": "Broke previous 20-day high 27220.00 on volume 1.6x average"
+    },
+    {
+     "points": 1,
+     "rule": "Beating NIFTY by 55.0% over 3 months"
+    }
+   ],
+   "entry": 28100.0,
+   "stop": 26372.95,
+   "target": 30690.57,
+   "atr": 863.52,
+   "rsi": 82.3,
+   "sma50": 21704.46,
+   "sma200": 19514.86,
+   "vol_ratio": 1.56,
+   "turnover_cr": 350.5,
+   "symbol": "FORCEMOT",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Automobile and Auto Components",
+   "vol20": 136005.6,
+   "signal_id": "trend_breakout_swing|FORCEMOT|2027-01-01",
+   "news": [
+    {
+     "title": "Force Motors (NSE:FORCEMOT): What Did December 2026 Sales Data Reveal? - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMiswFBVV95cUxPTDNtLVJsU3dNeFRrOWtCVndzREd3TnpLMU1iRXZ5dW1mQXptRVAyNWFyWTVxTWZtc1I3Z3lfN2dRdkJfY2VsNVEzVFZIUHZhQ3Jvc3VlT0p1bzZ6dFZ5VTFHNHhGdnl5eDBXMWhXbzJ1bVJsWFRhaVJGLVhtUGtpRDE4ZGN5MGZvYS1waXFNaGRMdGI4TGYzVmdYeTdDUExxNDN6OHNRMzFSY0NkZzJmTGhfMA?oc=5",
+     "published_utc": "2026-12-31T21:02:28+00:00",
+     "source": "Kalkine India",
+     "query": "FORCEMOT NSE share",
+     "id": "c1f5476a48d9",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": false,
+   "news_status": "ok",
+   "event_flags": [],
+   "ai_p": 0.409,
+   "ai_view": "NEUTRAL"
+  }
+ ],
+ "sells": [
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 430.15 < SMA50 442.69 < SMA200 450.28",
+    "Weak momentum: RSI 32",
+    "Broke previous 20-day low 450.50 on volume 4.0x average",
+    "Lagging NIFTY by 8.2% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 430.15 < SMA50 442.69 < SMA200 450.28"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 32"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 450.50 on volume 4.0x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 8.2% over 3 months"
+    }
+   ],
+   "entry": 430.15,
+   "stop": 405.58,
+   "target": 467.0,
+   "atr": 12.28,
+   "rsi": 32.3,
+   "sma50": 442.69,
+   "sma200": 450.28,
+   "vol_ratio": 4.04,
+   "turnover_cr": 128.0,
+   "symbol": "DELHIVERY",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Services",
+   "vol20": 2353976.95,
+   "signal_id": "trend_breakout_swing|DELHIVERY|2027-01-01",
+   "news": [
+    {
+     "title": "Delhivery, Shadowfax shares fall over 4% as Meesho's logistics insourcing raises growth concerns;... - Moneycontrol.com",
+     "link": "https://news.google.com/rss/articles/CBMigwJBVV95cUxPMWM5blFLUENjUHJQVll3eEl4TjBNejhMZmg2RHc0dVd2bU9FMEpUdTNQZzZWdThibFlhcGtGZ1EtcEpQQ05mdDhsWWRZZ0lSbUNnWlBSMksxTEFzdG5jaDJlQ3IyMm03RUJsNG5iYm1wT3drSkw3QW9Cd3QwQ194WkhTa01KSHhwaGxGWEtHUjd1YWVvNF9FSUY3VVByanYwUFd0YjB5eXVJdFpXYlJ1V3NTT1NueElSWHExcnNjLTN2ejZYQ2o0czZRa3JKdVJUTXhESjNfR3JpSU5vMjJFSkJUNE1rOEtOZHFQME12ZE1RdzYwRFVzR1hUUktNR1FCSnBJ0gGIAkFVX3lxTE52dzB1dDhXNVJiUDRNb3pKQmo3Sm9qWGItYnllRzlWYXhMT3JUWVlvQ0JxbkNUdktPV1hBVmk4TWUtRTVzYkRxbFh4VEFNZ296SWNsbFdnYXZHUTRUdHpLSGp2UE5Nb3haS1ZoM0hoNEVCWUZpMGQ1eEtkUVoyc3h4X3JyNzczRVZTY0lnTjNMYndPd2VldnZaSk5HY2NVaWRvVzhKZlRvSWZ2MmNzdTdhTGVObkVpSzRQMnQ4QmlvRnNpb1NaWW5wdnJFcUtRNVpnOXBadHdtOElEVjBOUHVwNTFTLW1fRlZ1M1dpaEx3cHJTWkdmQjk3N0NPX2Y5MW1aTnphaF9EUA?oc=5",
+     "published_utc": "2027-01-01T05:44:03+00:00",
+     "source": "Moneycontrol.com",
+     "query": "DELHIVERY NSE share",
+     "id": "9226554dd15b",
+     "tags": [
+      "NEGATIVE"
+     ],
+     "sentiment": "NEGATIVE",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Kotak downgrades Shadowfax to Reduce at Rs 305 on the share price and keeps Delhivery a Buy at Rs 525 - Business Upturn",
+     "link": "https://news.google.com/rss/articles/CBMi8wFBVV95cUxOdmRqSjZhNjFjSHItaUszVVp1LVp5YTJQX2x4N2Mxb0lDMWF2dkI4MENyRGhYMTJYTk1DRzBxUUNjZUl2RF9NbC1QRzZFdTM2ajc2NXZMbTVxV0E2b2VpOFB1SzFnTWFBN1VXamxsNzlMbk82cnU3SnFaUkFpN0FrVlN2SERYWGZOOFdDbUNOenJQR3doNmp1OU1fT2paYk5mVjVHd3B4S0FRWG1XWmNhTHQxeGVZck1FWlRxYlh3Nl91SXYyb0Z5dGhUZ2V5SVN3VzFMMnZwQl8wQWZ0Nm5FTEJCTC1LZ0twemxrQThqOVpSajA?oc=5",
+     "published_utc": "2027-01-01T08:49:19+00:00",
+     "source": "Business Upturn",
+     "query": "DELHIVERY NSE share",
+     "id": "113fe84c303d",
+     "tags": [
+      "NEGATIVE"
+     ],
+     "sentiment": "NEGATIVE",
+     "news_risk": true,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": true,
+   "news_status": "ok",
+   "ai_p": 0.357,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -6,
+   "why": [
+    "Downtrend: close 394.60 < SMA50 421.41 < SMA200 445.67",
+    "Weak momentum: RSI 35",
+    "Broke previous 20-day low 397.30 on volume 1.9x average",
+    "Lagging NIFTY by 26.0% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 394.60 < SMA50 421.41 < SMA200 445.67"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -2,
+     "rule": "Broke previous 20-day low 397.30 on volume 1.9x average"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 26.0% over 3 months"
+    }
+   ],
+   "entry": 394.6,
+   "stop": 370.7,
+   "target": 430.45,
+   "atr": 11.95,
+   "rsi": 34.7,
+   "sma50": 421.41,
+   "sma200": 445.67,
+   "vol_ratio": 1.92,
+   "turnover_cr": 95.6,
+   "symbol": "JUBLFOOD",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Consumer Services",
+   "vol20": 2172942.95,
+   "signal_id": "trend_breakout_swing|JUBLFOOD|2027-01-01",
+   "news": [
+    {
+     "title": "Jubilant FoodWorks (NSE:JUBLFOOD): Why Did It Publish a Special Window Notice for Physical Share Transfers? - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMi5AFBVV95cUxNd0ZRdWNVNWV1SWJCMWI2SzZ0Wm1LaXdYdlY4TlRpZ2N2YzlaM3FsUHFFZTJtcmUxQmxIb1AwWHVPNUlza0Q0ZVUyam9TQ0cxSXVBUEYtU3BFUGNPMFZUSDRmWEQ3UjA3TTM0ejlfVWJIdWZzaUVnRWpINzh5RGVFdFdSWDZLY09SMXBpSy1wMmZvbWN1bTB4Q21qT0xoa3NBVm9rSDN1V3U5Y3hQZ3ppT1pVNVpMZTk1SHZpM0NNaTU3RnViaTdaLWl6Wk93VnFfVnF1bGtDRUdMd2RZY09jU1BSLVM?oc=5",
+     "published_utc": "2026-12-31T07:21:00+00:00",
+     "source": "Kalkine India",
+     "query": "JUBLFOOD NSE share",
+     "id": "d76ea3112758",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Jubilant FoodWorks (NSE:JUBLFOOD) Announces SEBI-Mandated Special Window for Physical Share Transfers - Kalkine Media",
+     "link": "https://news.google.com/rss/articles/CBMi3gFBVV95cUxQZUJyQUk1blFUX1Q4NjAzYlZwMGVLOW5DSFd6WXZzRnlES20tUnJGY05QUDI0WWZhdFU3R3A4Um5laTNWN1R5NEJadWJqZm9uV3QzWWtpMGdvYnlCdURxSl9LV0QyU3MtMGxuay1RMVNheHYxbXlmZHhUSHZTU0IydzJxYW5RbFVBaC04UXlFTGdNMlZCWTk3YTJZeW9RTjRsOWtSY0Y0WEFWVExiY3AzYnh2Uk9EQzFLTzdPS2M4S3E5MHNaQUt6RUNfLWZ6c3I5eUoxVkl6bXROUWN1aWc?oc=5",
+     "published_utc": "2026-12-31T07:21:00+00:00",
+     "source": "Kalkine Media",
+     "query": "JUBLFOOD NSE share",
+     "id": "75d15299f8c7",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": true,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": true,
+   "news_status": "ok",
+   "ai_p": 0.33,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 118.42 < SMA50 126.03 < SMA200 140.04",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 36",
+    "Lagging NIFTY by 32.1% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 118.42 < SMA50 126.03 < SMA200 140.04"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 36"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 32.1% over 3 months"
+    }
+   ],
+   "entry": 118.42,
+   "stop": 109.57,
+   "target": 131.7,
+   "atr": 4.43,
+   "rsi": 35.8,
+   "sma50": 126.03,
+   "sma200": 140.04,
+   "vol_ratio": 0.22,
+   "turnover_cr": 11.7,
+   "symbol": "CANHLIFE",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 918935.55,
+   "signal_id": "trend_breakout_swing|CANHLIFE|2027-01-01",
+   "news": [
+    {
+     "title": "CANHLIFE Share Price Near 52-Week Low | Price & Valuation - Univest",
+     "link": "https://news.google.com/rss/articles/CBMimgFBVV95cUxOeVNXcGlfSWtlU3I3dFc4YXNYYkJpd0c1R1hrQTN0c3A0ZjAyYlpFbV9aRVhha0NpTWw1V01BeGlpdGlFU0lXVXlfOTduMG04Uzh2WEN0eTE0NkxwS2VpRkR0dHVUbnpVVmVDT1R0bnBhSGlVR3F2M2d6OGNWVlVlRXM1NmFQcW1NQWZIX3pjVjUzMWxtcktUbHVn?oc=5",
+     "published_utc": "2026-12-31T05:39:00+00:00",
+     "source": "Univest",
+     "query": "CANHLIFE NSE share",
+     "id": "0111199abc80",
+     "tags": [
+      "NEUTRAL"
+     ],
+     "sentiment": "NEUTRAL",
+     "news_risk": false,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    },
+    {
+     "title": "Canara HSBC Life Insurance IRDAI Penalty Order December 2026 - Kalkine India",
+     "link": "https://news.google.com/rss/articles/CBMi0gFBVV95cUxQWC1JZkJqalpOQUxTY1NGRTlwTHBjWVIwR2VhU2Q0dUREQUVCT0hZU0prWGY5NVhOUDgxTlp1anZtbnVEdTlyNGJVQ3B0UFNiTUZDcDJxaGl3UkJudFBINUxvTGtPbGx5ZUsyYjVqWlhnV01NTGo1OURlTlYxSGotT0N3WWFvNFhYQ0VDcmxwUkk5TU1fZXBfaFBOSDNQQkdzYy1lbGp6WGtZZVd5Y1dVZ2ZaTEpZX29OaFJDMlpjMVZNdjVlek85MkQ4amFhLU9Jd1E?oc=5",
+     "published_utc": "2027-01-01T07:40:00+00:00",
+     "source": "Kalkine India",
+     "query": "CANHLIFE NSE share",
+     "id": "d25f40a76ef2",
+     "tags": [
+      "NEGATIVE"
+     ],
+     "sentiment": "NEGATIVE",
+     "news_risk": true,
+     "method": "keyword heuristic",
+     "confidence": "low"
+    }
+   ],
+   "news_risk": true,
+   "news_status": "ok",
+   "ai_p": 0.366,
+   "ai_view": "NEUTRAL"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 1329.60 < SMA50 1380.69 < SMA200 1500.88",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 42",
+    "Lagging NIFTY by 14.3% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1329.60 < SMA50 1380.69 < SMA200 1500.88"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 42"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 14.3% over 3 months"
+    }
+   ],
+   "entry": 1329.6,
+   "stop": 1239.85,
+   "target": 1464.22,
+   "atr": 44.87,
+   "rsi": 42.3,
+   "sma50": 1380.69,
+   "sma200": 1500.88,
+   "vol_ratio": 0.44,
+   "turnover_cr": 12.4,
+   "symbol": "CHOLAHLDNG",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Financial Services",
+   "vol20": 91179.3,
+   "signal_id": "trend_breakout_swing|CHOLAHLDNG|2027-01-01",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.362,
+   "ai_view": "DISAGREES"
+  },
+  {
+   "action": "SELL",
+   "score": -5,
+   "why": [
+    "Downtrend: close 1588.20 < SMA50 1685.91 < SMA200 1876.63",
+    "21-day SMA crossed below 50-day within the last 4 bars",
+    "Weak momentum: RSI 35",
+    "Lagging NIFTY by 20.9% over 3 months"
+   ],
+   "contrib": [
+    {
+     "points": -2,
+     "rule": "Downtrend: close 1588.20 < SMA50 1685.91 < SMA200 1876.63"
+    },
+    {
+     "points": -1,
+     "rule": "21-day SMA crossed below 50-day within the last 4 bars"
+    },
+    {
+     "points": -1,
+     "rule": "Weak momentum: RSI 35"
+    },
+    {
+     "points": -1,
+     "rule": "Lagging NIFTY by 20.9% over 3 months"
+    }
+   ],
+   "entry": 1588.2,
+   "stop": 1514.42,
+   "target": 1698.87,
+   "atr": 36.89,
+   "rsi": 34.7,
+   "sma50": 1685.91,
+   "sma200": 1876.63,
+   "vol_ratio": 0.31,
+   "turnover_cr": 47.3,
+   "symbol": "COLPAL",
+   "bar": "2027-01-01",
+   "strategy": "trend_breakout_swing",
+   "version": "1.1.0",
+   "sector": "Fast Moving Consumer Goods",
+   "vol20": 294129.35,
+   "signal_id": "trend_breakout_swing|COLPAL|2027-01-01",
+   "news": [],
+   "news_risk": false,
+   "news_status": "ok",
+   "ai_p": 0.312,
+   "ai_view": "DISAGREES"
+  }
+ ],
+ "blocked": [
+  {
+   "symbol": "URBANCO",
+   "score": 6,
+   "reason": "news-risk word in a headline from the last 3 days; check before acting",
+   "why": [
+    "Uptrend: close 212.62 > SMA50 176.13 > SMA200 148.98",
+    "Healthy momentum: RSI 67",
+    "Broke previous 20-day high 208.90 on volume 1.6x average",
+    "Beating NIFTY by 18.6% over 3 months"
+   ],
+   "entry": 212.62,
+   "ai_p": 0.468,
+   "ai_view": "AGREES"
+  }
+ ],
+ "scanned": 461,
+ "universe": 499,
+ "universe_source": "Nifty 500 (official NSE list)",
+ "strategy": {
+  "id": "trend_breakout_swing",
+  "name": "Trend + Breakout Swing",
+  "version": "1.1.0",
+  "status": "paper-approved",
+  "universe": "NIFTY 500 (NSE), price >= 50, 20-day turnover >= 10 cr",
+  "timeframe": "1d",
+  "segment": "delivery",
+  "hypothesis": "Stocks in an uptrend that break their 20-day high on above-average volume, while outperforming NIFTY, tend to continue for a few weeks. Only trade when the index itself is in an uptrend.",
+  "rules": {
+   "score": [
+    "+2 price > 50-day SMA > 200-day SMA (uptrend); -2 if the reverse",
+    "+1 21-day SMA crossed above 50-day within 4 bars; -1 if crossed below",
+    "+1 RSI(14) between 50 and 70; -1 if between 30 and 45",
+    "+2 close above previous 20-day high with volume > 1.5x 20-day average; -2 for a 20-day low",
+    "+1 3-month return beats NIFTY; -1 if it lags"
+   ],
+   "entry": "score >= +5 AND index regime BULL (or SIDEWAYS with score >= +6); no news-risk words in last 3 days",
+   "exit": "score <= -5 (SELL), stop 2xATR below entry, target 3xATR above, trailing stop 4% once up 5%, time exit 20 bars, regime turns BEAR",
+   "sizing": "1% of equity at risk between entry and stop; <= 25% of equity; <= 5% of 20-day volume; halve size when index 20-day vol > 25%"
+  },
+  "params": {
+   "buy_score": 5,
+   "sell_score": -5,
+   "stop_atr": 2.0,
+   "target_atr": 3.0,
+   "max_hold": 20,
+   "vol_mult": 1.5,
+   "rs_lookback": 63
+  },
+  "regime_filter": true,
+  "min_capital": 200000,
+  "holding": "5-20 sessions",
+  "failure_modes": [
+   "whipsaw in sideways markets (false breakouts)",
+   "gap-downs through the stop (fill worse than stop)",
+   "regime filter is slow: late entries after long rallies",
+   "news shocks; only headline words are screened"
+  ],
+  "warmup_bars": 200,
+  "param_hash": "b81c4fa041",
+  "code": true
+ },
+ "paper_actions": {
+  "IN-SWING": [
+   "Risk engine REJECTED AFFLE: maximum open positions reached",
+   "Risk engine REJECTED RKFORGE: maximum open positions reached",
+   "Risk engine REJECTED EICHERMOT: maximum open positions reached",
+   "Risk engine REJECTED FORCEMOT: maximum open positions reached"
+  ],
+  "US-SWING": [
+   "Nothing to do: no fills, no exits, no new entries."
+  ],
+  "IN-OPTIONS": [
+   "No new options trade: Regime BULL; no options trigger (bear: close<SMA50 and RSI<45; bull: 20-day breakout)"
+  ],
+  "IN-BRAIN": [
+   "NO TRADE today: no opportunity passed every check. Waiting is a valid decision."
+  ],
+  "IN-FNO-OPT": [
+   "No F&O trading this run: the NSE F&O stock list could not be fetched (and there is no earlier copy)."
+  ],
+  "IN-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ],
+  "US-VALUE": [
+   "Nothing to do: holding the long-term book."
+  ]
+ },
+ "rejected_dq": {
+  "USDINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURINR": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "GBPUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "EURUSD": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "USDJPY": [
+   "high/low/close inconsistent",
+   "volume unreliable (many zero days)"
+  ],
+  "US2Y": [
+   "non-positive price",
+   "high/low/close inconsistent"
+  ],
+  "STOXX50": [
+   "non-positive price",
+   "high/low/close inconsistent",
+   "3 expected sessions absent (holiday list unverified or feed gap)"
+  ]
+ },
+ "failed_download": [
+  "^CNXMIDCAP",
+  "BAGMANE.NS",
+  "MMC"
+ ],
+ "skipped": {
+  "AADHARHFC": "20-day turnover 7.6 (x1e7) below 10",
+  "AIIL": "20-day turnover 5.8 (x1e7) below 10",
+  "BATAINDIA": "20-day turnover 7.6 (x1e7) below 10",
+  "BHARATCOAL": "price 29.33 below minimum 50",
+  "CIEINDIA": "20-day turnover 4.6 (x1e7) below 10",
+  "CENTRALBK": "price 31.58 below minimum 50",
+  "GALLANTT": "20-day turnover 9.6 (x1e7) below 10",
+  "HONAUT": "20-day turnover 9.2 (x1e7) below 10",
+  "IFCI": "price 49.02 below minimum 50",
+  "IRB": "price 14.84 below minimum 50",
+  "ITI": "20-day turnover 9.3 (x1e7) below 10",
+  "INDIACEM": "20-day turnover 9.3 (x1e7) below 10",
+  "IOB": "price 27.25 below minimum 50",
+  "INOXWIND": "price 47.08 below minimum 50",
+  "JPPOWER": "price 10.60 below minimum 50",
+  "KSB": "20-day turnover 5.8 (x1e7) below 10",
+  "MMTC": "price 49.61 below minimum 50",
+  "MSUMI": "price 38.61 below minimum 50",
+  "NSLNISP": "price 33.78 below minimum 50",
+  "NTPCGREEN": "20-day turnover 9.8 (x1e7) below 10",
+  "NAVA": "20-day turnover 7.7 (x1e7) below 10",
+  "NUVOCO": "20-day turnover 6.6 (x1e7) below 10",
+  "OLAELEC": "price 27.08 below minimum 50",
+  "RITES": "20-day turnover 7.4 (x1e7) below 10",
+  "RPOWER": "price 14.87 below minimum 50",
+  "SAGILITY": "price 40.75 below minimum 50",
+  "SARDAEN": "20-day turnover 7.0 (x1e7) below 10",
+  "SUZLON": "price 31.07 below minimum 50",
+  "TTML": "price 28.06 below minimum 50",
+  "NIACL": "20-day turnover 7.5 (x1e7) below 10",
+  "TRIDENT": "price 23.93 below minimum 50",
+  "UCOBANK": "price 22.05 below minimum 50",
+  "UTIAMC": "20-day turnover 7.4 (x1e7) below 10",
+  "VISL": "price 21.35 below minimum 50",
+  "VOGL": "price 25.55 below minimum 50",
+  "VEDPOWER": "price 34.83 below minimum 50",
+  "IDEA": "price 10.03 below minimum 50",
+  "YESBANK": "price 21.10 below minimum 50"
+ }
+}
